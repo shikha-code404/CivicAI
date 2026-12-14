@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
@@ -15,7 +15,7 @@ import {
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatCategory, formatDate, formatDateTime, formatStatus } from "@/lib/utils";
-import type { AnalyticsSummary, Complaint } from "@/types/complaint";
+import type { Complaint } from "@/types/complaint";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { StatusBadge, UrgencyBadge } from "@/components/ui/Badge";
@@ -25,7 +25,6 @@ export function CitizenDashboard() {
   const { user } = useAuth();
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [selected, setSelected] = useState<Complaint | null>(null);
-  const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,10 +32,9 @@ export function CitizenDashboard() {
     setLoading(true);
     setError(null);
     try {
-      const [list, stats] = await Promise.all([api.listComplaints(), api.getAnalytics()]);
+      const list = await api.listComplaints();
       setComplaints(list);
       if (list.length > 0) setSelected(list[0]);
-      setSummary(stats);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load citizen dashboard");
     } finally {
@@ -48,7 +46,14 @@ export function CitizenDashboard() {
     loadData();
   }, []);
 
-  const handleUpvote = async (id: number) => {
+  const summary = useMemo(() => {
+    const total = complaints.length;
+    const resolved = complaints.filter((c) => c.status === "resolved").length;
+    const open = complaints.filter((c) => c.status !== "resolved" && c.status !== "rejected").length;
+    return { total_complaints: total, open_complaints: open, resolved_complaints: resolved };
+  }, [complaints]);
+
+  const handleUpvote = async (id: string) => {
     try {
       const updated = await api.upvoteComplaint(id);
       setComplaints((prev) => prev.map((c) => (c.id === id ? updated : c)));
@@ -188,10 +193,10 @@ export function CitizenDashboard() {
                         <div className="space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="font-mono text-xs font-semibold text-civic-navy">
-                              {item.reference_id}
+                              {item.complaint_number}
                             </span>
                             <StatusBadge status={item.status} />
-                            <UrgencyBadge urgency={item.urgency} />
+                            <UrgencyBadge urgency={item.severity} />
                           </div>
                           <div className="text-sm font-semibold text-slate-900">{item.title}</div>
                           <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -214,7 +219,7 @@ export function CitizenDashboard() {
                             {item.upvotes}
                           </Button>
                           <Link
-                            to={`/track?ref=${item.reference_id}`}
+                            to={`/track?ref=${item.complaint_number}`}
                             onClick={(e) => e.stopPropagation()}
                           >
                             <Button variant="secondary" size="sm">
@@ -235,28 +240,28 @@ export function CitizenDashboard() {
                 <CardHeader
                   title={
                     selected
-                      ? `Status Timeline: ${selected.reference_id}`
+                      ? `Status Timeline: ${selected.complaint_number}`
                       : "Complaint Status Timeline"
                   }
                   subtitle={selected ? selected.title : "Select a complaint to inspect progress"}
                 />
                 <div className="p-5">
-                  {selected && selected.timeline.length > 0 ? (
+                  {selected && selected.updates.length > 0 ? (
                     <ol className="relative border-l border-slate-200 ml-2.5 space-y-4">
-                      {selected.timeline.map((step) => (
+                      {selected.updates.map((step) => (
                         <li key={step.id} className="ml-5">
                           <span className="absolute -left-2 flex h-4 w-4 items-center justify-center rounded-full bg-civic-navy text-white">
                             <Clock className="h-2.5 w-2.5" />
                           </span>
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-civic-navy">
-                              {formatStatus(step.status)}
+                              {formatStatus(step.new_status)}
                             </span>
                             <span className="text-[11px] text-slate-400">
                               {formatDateTime(step.created_at)}
                             </span>
                           </div>
-                          <p className="mt-0.5 text-xs text-slate-600">{step.note}</p>
+                          <p className="mt-0.5 text-xs text-slate-600">{step.comment}</p>
                         </li>
                       ))}
                     </ol>
@@ -301,7 +306,7 @@ export function CitizenDashboard() {
                       >
                         <Popup>
                           <div className="text-xs space-y-1">
-                            <div className="font-mono font-semibold">{c.reference_id}</div>
+                            <div className="font-mono font-semibold">{c.complaint_number}</div>
                             <div className="font-medium">{c.title}</div>
                           </div>
                         </Popup>

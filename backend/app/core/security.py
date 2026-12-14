@@ -110,6 +110,18 @@ def get_current_user(
     return profile
 
 
+def get_optional_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Optional[Profile]:
+    if not credentials or not credentials.credentials:
+        return None
+    try:
+        return get_current_user(credentials=credentials, db=db)
+    except HTTPException:
+        return None
+
+
 def require_roles(allowed_roles: Iterable[str]):
     allowed = set(allowed_roles)
 

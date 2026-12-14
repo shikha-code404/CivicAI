@@ -47,6 +47,7 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 export function UrgencyBadge({ urgency }: { urgency: string }) {
+  const normalized = urgency.toLowerCase();
   const variantMap: Record<string, Variant> = {
     low: "slate",
     medium: "blue",
@@ -54,8 +55,8 @@ export function UrgencyBadge({ urgency }: { urgency: string }) {
     critical: "red",
   };
   return (
-    <Badge variant={variantMap[urgency] ?? "default"}>
-      {urgency.charAt(0).toUpperCase() + urgency.slice(1)}
+    <Badge variant={variantMap[normalized] ?? "default"}>
+      {normalized.charAt(0).toUpperCase() + normalized.slice(1)}
     </Badge>
   );
 }

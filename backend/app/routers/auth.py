@@ -40,7 +40,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
         full_name=payload.full_name.strip(),
         email=email,
         phone=payload.phone,
-        role=payload.role,
+        role="citizen",
         preferred_language=payload.preferred_language,
         password_hash=hash_password(payload.password),
     )

@@ -1,13 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
 import {
   AlertTriangle,
   CheckCircle2,
   ClipboardEdit,
   Clock,
+  ExternalLink,
+  List,
   Loader2,
+  Map as MapIcon,
   MapPin,
   ShieldAlert,
-  UploadCloud,
   UserCheck,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -16,36 +19,15 @@ import { formatCategory, formatDate } from "@/lib/utils";
 import type { Complaint, ComplaintStatus } from "@/types/complaint";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Input, Select, Textarea } from "@/components/ui/Input";
+import { Input, Select } from "@/components/ui/Input";
 import { StatusBadge, UrgencyBadge } from "@/components/ui/Badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateFeedback";
+import { getDirectionsUrl, getSeverityStyle } from "@/components/map/mapStyles";
 
 function isOverdue(c: Complaint): boolean {
   if (c.status === "resolved" || c.status === "rejected") return false;
   const ageHours = (Date.now() - new Date(c.created_at).getTime()) / 3600000;
   return ageHours > 48;
-}
-
-async function fileToCompressedDataUrl(file: File): Promise<string> {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const maxDim = 640;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
-        const ctx = canvas.getContext("2d");
-        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.75));
-      };
-      img.onerror = () => resolve("");
-      img.src = String(reader.result);
-    };
-    reader.readAsDataURL(file);
-  });
 }
 
 export function OfficerDashboardPage() {
@@ -55,36 +37,34 @@ export function OfficerDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [viewMode, setViewMode] = useState<"queue" | "map">("queue");
   const [statusFilter, setStatusFilter] = useState("all");
-  const [urgencyFilter, setUrgencyFilter] = useState("all");
+  const [severityFilter, setSeverityFilter] = useState("all");
   const [search, setSearch] = useState("");
 
   const [newStatus, setNewStatus] = useState<ComplaintStatus>("in_progress");
-  const [officerName, setOfficerName] = useState("");
-  const [note, setNote] = useState("");
-  const [internalNotes, setInternalNotes] = useState("");
-  const [resolutionNotes, setResolutionNotes] = useState("");
-  const [resolutionPhotoUrl, setResolutionPhotoUrl] = useState<string>("");
+  const [comment, setComment] = useState("");
   const [saving, setSaving] = useState(false);
 
   const selectComplaint = (c: Complaint) => {
     setSelected(c);
     setNewStatus(c.status);
-    setOfficerName(c.assigned_officer || user?.name || "Eng. Rajesh Verma");
-    setNote("");
-    setInternalNotes(c.internal_notes || "");
-    setResolutionNotes(c.resolution_notes || "");
-    setResolutionPhotoUrl(c.resolution_photo_url || "");
+    setComment("");
   };
 
   const loadQueue = async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.listComplaints();
+      const data = await api.listComplaints({
+        assigned_to_me: user?.role === "officer",
+      });
       setComplaints(data);
-      if (data.length > 0 && !selected) {
-        selectComplaint(data[0]);
+      if (data.length > 0) {
+        const keep = selected ? data.find((c) => c.id === selected.id) : null;
+        selectComplaint(keep || data[0]);
+      } else {
+        setSelected(null);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load officer queue");
@@ -95,7 +75,8 @@ export function OfficerDashboardPage() {
 
   useEffect(() => {
     loadQueue();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
 
   const stats = useMemo(() => {
     const assigned = complaints.filter((c) => Boolean(c.assigned_officer)).length;
@@ -103,7 +84,7 @@ export function OfficerDashboardPage() {
       ["submitted", "acknowledged", "in_progress"].includes(c.status)
     ).length;
     const highPriority = complaints.filter(
-      (c) => (c.urgency === "high" || c.urgency === "critical") && c.status !== "resolved"
+      (c) => (c.severity === "High" || c.severity === "Critical") && c.status !== "resolved"
     ).length;
     const overdue = complaints.filter(isOverdue).length;
     return { assigned, pending, highPriority, overdue };
@@ -112,11 +93,11 @@ export function OfficerDashboardPage() {
   const filteredQueue = useMemo(() => {
     return complaints.filter((c) => {
       if (statusFilter !== "all" && c.status !== statusFilter) return false;
-      if (urgencyFilter !== "all" && c.urgency !== urgencyFilter) return false;
+      if (severityFilter !== "all" && c.severity !== severityFilter) return false;
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         const match =
-          c.reference_id.toLowerCase().includes(q) ||
+          c.complaint_number.toLowerCase().includes(q) ||
           c.title.toLowerCase().includes(q) ||
           c.ward.toLowerCase().includes(q) ||
           c.address.toLowerCase().includes(q);
@@ -124,28 +105,17 @@ export function OfficerDashboardPage() {
       }
       return true;
     });
-  }, [complaints, statusFilter, urgencyFilter, search]);
-
-  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const dataUrl = await fileToCompressedDataUrl(file);
-    setResolutionPhotoUrl(dataUrl);
-  };
+  }, [complaints, statusFilter, severityFilter, search]);
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selected || note.trim().length < 3) return;
+    if (!selected || comment.trim().length < 3) return;
     setSaving(true);
+    setError(null);
     try {
       const updated = await api.updateComplaintStatus(selected.id, {
         status: newStatus,
-        note: note.trim(),
-        assigned_officer: officerName.trim() || undefined,
-        resolution_notes: resolutionNotes.trim() || undefined,
-        resolution_photo_url: resolutionPhotoUrl || undefined,
-        internal_notes: internalNotes.trim() || undefined,
-        actor: officerName.trim() || "Municipal Officer",
+        comment: comment.trim(),
       });
       setComplaints((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
       selectComplaint(updated);
@@ -156,15 +126,47 @@ export function OfficerDashboardPage() {
     }
   };
 
+  const mapCenter: [number, number] =
+    selected
+      ? [selected.latitude, selected.longitude]
+      : filteredQueue.length > 0
+      ? [filteredQueue[0].latitude, filteredQueue[0].longitude]
+      : [28.6139, 77.209];
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-civic-navy">
-          Municipal Officer Dashboard
-        </h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Triage assigned grievances, monitor overdue SLAs, add internal notes, and upload resolution proof.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold text-civic-navy">
+            Municipal Officer Dashboard
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            Triage assigned grievances, inspect field locations on the Officer Map, and update status.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-lg border border-civic-border bg-white p-1 self-start">
+          <button
+            type="button"
+            onClick={() => setViewMode("queue")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+              viewMode === "queue" ? "bg-civic-navy text-white" : "text-slate-600"
+            }`}
+          >
+            <List className="h-3.5 w-3.5" />
+            Queue List
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("map")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium ${
+              viewMode === "map" ? "bg-civic-navy text-white" : "text-slate-600"
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            Officer Map
+          </button>
+        </div>
       </div>
 
       {/* Officer KPI Row */}
@@ -214,12 +216,12 @@ export function OfficerDashboardPage() {
             <option value="in_progress">In Progress</option>
             <option value="resolved">Resolved</option>
           </Select>
-          <Select value={urgencyFilter} onChange={(e) => setUrgencyFilter(e.target.value)}>
+          <Select value={severityFilter} onChange={(e) => setSeverityFilter(e.target.value)}>
             <option value="all">All Priorities</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
+            <option value="Critical">Critical</option>
+            <option value="High">High</option>
+            <option value="Medium">Medium</option>
+            <option value="Low">Low</option>
           </Select>
         </div>
       </Card>
@@ -235,67 +237,156 @@ export function OfficerDashboardPage() {
         />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Queue List */}
-          <Card className="lg:col-span-7 divide-y divide-slate-100">
-            <CardHeader
-              title={`Complaint Queue (${filteredQueue.length})`}
-              subtitle="Select a ticket to update status, internal notes, or resolution proof"
-            />
-            <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
-              {filteredQueue.map((c) => {
-                const active = selected?.id === c.id;
-                const overdue = isOverdue(c);
-                return (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => selectComplaint(c)}
-                    className={`w-full text-left px-5 py-4 transition-colors ${
-                      active ? "bg-civic-blue-soft/60" : "hover:bg-slate-50"
-                    }`}
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-civic-navy">
-                        {c.reference_id}
-                      </span>
-                      <StatusBadge status={c.status} />
-                      <UrgencyBadge urgency={c.urgency} />
-                      {overdue && (
-                        <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                          Overdue
+          {/* Left: Queue List OR Officer Map */}
+          {viewMode === "map" ? (
+            <Card className="lg:col-span-7 overflow-hidden">
+              <CardHeader
+                title={`Assigned Field Map (${filteredQueue.length})`}
+                subtitle="Exact site coordinates for dispatched officers with external directions"
+              />
+              <div className="h-[460px] sm:h-[540px] w-full">
+                <MapContainer center={mapCenter} zoom={13} className="h-full w-full">
+                  <TileLayer
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  />
+                  {filteredQueue.map((c) => {
+                    const st = getSeverityStyle(c.severity);
+                    const active = selected?.id === c.id;
+                    return (
+                      <CircleMarker
+                        key={c.id}
+                        center={[c.latitude, c.longitude]}
+                        radius={active ? st.radius + 3 : st.radius}
+                        eventHandlers={{
+                          click: () => selectComplaint(c),
+                        }}
+                        pathOptions={{
+                          color: active ? "#0F294A" : st.color,
+                          weight: active ? 3.5 : st.weight,
+                          fillColor: st.fillColor,
+                          fillOpacity: 0.9,
+                        }}
+                      >
+                        <Popup>
+                          <div className="min-w-[220px] space-y-2 text-xs">
+                            <div className="font-mono font-semibold text-civic-navy">
+                              {c.complaint_number}
+                            </div>
+                            <div className="font-semibold text-slate-900">{c.title}</div>
+                            <div className="flex flex-wrap gap-1">
+                              <UrgencyBadge urgency={c.severity} />
+                              <StatusBadge status={c.status} />
+                            </div>
+                            <div className="text-slate-600">
+                              {c.address} ({c.ward})
+                            </div>
+                            <div className="flex items-center gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => selectComplaint(c)}
+                                className="rounded bg-civic-navy px-2.5 py-1 text-[11px] font-medium text-white hover:bg-civic-navy-light"
+                              >
+                                Open Details
+                              </button>
+                              <a
+                                href={getDirectionsUrl(c.latitude, c.longitude)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 rounded border border-civic-border px-2 py-1 text-[11px] font-medium text-civic-blue hover:bg-slate-50"
+                              >
+                                Directions <ExternalLink className="h-3 w-3" />
+                              </a>
+                            </div>
+                          </div>
+                        </Popup>
+                      </CircleMarker>
+                    );
+                  })}
+                </MapContainer>
+              </div>
+            </Card>
+          ) : (
+            <Card className="lg:col-span-7 divide-y divide-slate-100">
+              <CardHeader
+                title={`Complaint Queue (${filteredQueue.length})`}
+                subtitle="Select a ticket to inspect details, directions, or update status"
+              />
+              <div className="divide-y divide-slate-100 max-h-[640px] overflow-y-auto">
+                {filteredQueue.map((c) => {
+                  const active = selected?.id === c.id;
+                  const overdue = isOverdue(c);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => selectComplaint(c)}
+                      className={`w-full text-left px-5 py-4 transition-colors ${
+                        active ? "bg-civic-blue-soft/60" : "hover:bg-slate-50"
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-semibold text-civic-navy">
+                          {c.complaint_number}
                         </span>
-                      )}
-                    </div>
-                    <div className="mt-1 text-sm font-semibold text-slate-900">{c.title}</div>
-                    <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
-                      <span>{formatCategory(c.category)}</span>
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="h-3 w-3" />
-                        {c.ward}
-                      </span>
-                      <span>{formatDate(c.created_at)}</span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </Card>
+                        <StatusBadge status={c.status} />
+                        <UrgencyBadge urgency={c.severity} />
+                        <span className="text-[11px] font-mono text-slate-500">
+                          {c.urgency_score}/100
+                        </span>
+                        {overdue && (
+                          <span className="rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                            Overdue
+                          </span>
+                        )}
+                      </div>
+                      <div className="mt-1 text-sm font-semibold text-slate-900">{c.title}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                        <span>{formatCategory(c.category)}</span>
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="h-3 w-3" />
+                          {c.ward}
+                        </span>
+                        <span>{formatDate(c.created_at)}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
 
           {/* Officer Action Panel */}
           {selected && (
             <Card className="lg:col-span-5 sticky top-20">
               <CardHeader
-                title={`Manage ${selected.reference_id}`}
-                subtitle={selected.department}
+                title={`Manage ${selected.complaint_number}`}
+                subtitle={selected.department_name || "General Municipal Services"}
                 action={<ClipboardEdit className="h-4 w-4 text-civic-navy" />}
               />
               <form onSubmit={handleUpdate} className="p-5 space-y-4">
-                <div className="rounded-lg bg-civic-surface p-3 border border-civic-border text-xs space-y-1">
-                  <div className="font-semibold text-slate-900">{selected.title}</div>
+                <div className="rounded-lg bg-civic-surface p-3 border border-civic-border text-xs space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-900">{selected.title}</span>
+                    <UrgencyBadge urgency={selected.severity} />
+                  </div>
                   <p className="text-slate-600">{selected.description}</p>
                   <p className="text-slate-500 pt-1">
                     Address: {selected.address} ({selected.ward})
                   </p>
+                  <div className="flex items-center justify-between pt-1 border-t border-slate-200/70">
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {selected.latitude.toFixed(5)}, {selected.longitude.toFixed(5)}
+                    </span>
+                    <a
+                      href={getDirectionsUrl(selected.latitude, selected.longitude)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-semibold text-civic-blue hover:underline"
+                    >
+                      Get Directions <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
                 </div>
 
                 <Select
@@ -311,59 +402,12 @@ export function OfficerDashboardPage() {
                 </Select>
 
                 <Input
-                  label="Assigned Officer / Crew"
-                  value={officerName}
-                  onChange={(e) => setOfficerName(e.target.value)}
-                  placeholder="e.g., Eng. Rajesh Verma"
-                />
-
-                <Input
                   label="Public Timeline Update Note *"
                   required
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
+                  value={comment}
+                  onChange={(e) => setComment(e.target.value)}
                   placeholder="e.g., Dispatched repair crew to site"
                 />
-
-                <Textarea
-                  label="Internal Officer Notes (staff only)"
-                  rows={2}
-                  value={internalNotes}
-                  onChange={(e) => setInternalNotes(e.target.value)}
-                  placeholder="Equipment needed, contractor ID, or site inspection notes..."
-                />
-
-                <Textarea
-                  label="Official Resolution Summary"
-                  rows={2}
-                  value={resolutionNotes}
-                  onChange={(e) => setResolutionNotes(e.target.value)}
-                  placeholder="Summary visible to the citizen upon resolution..."
-                />
-
-                {/* Upload Resolution Proof */}
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-medium text-slate-700">
-                    Upload Resolution Proof Photo
-                  </label>
-                  <label className="flex items-center justify-center gap-2 rounded-lg border border-dashed border-slate-300 bg-civic-surface px-3 py-2.5 text-xs font-medium text-slate-700 cursor-pointer hover:border-civic-navy">
-                    <UploadCloud className="h-4 w-4 text-civic-navy" />
-                    <span>{resolutionPhotoUrl ? "Replace Proof Photo" : "Choose Proof Image"}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleProofUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  {resolutionPhotoUrl && (
-                    <img
-                      src={resolutionPhotoUrl}
-                      alt="Resolution proof preview"
-                      className="mt-2 h-28 w-full rounded-lg object-cover border border-emerald-200"
-                    />
-                  )}
-                </div>
 
                 <Button type="submit" variant="primary" className="w-full" disabled={saving}>
                   {saving ? (

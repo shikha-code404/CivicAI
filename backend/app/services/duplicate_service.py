@@ -1,11 +1,12 @@
 import base64
+import hashlib
 import io
 import math
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple
 from PIL import Image
 from sqlalchemy.orm import Session
-from app.models.complaint import Complaint
+from app.models.complaint import Complaint, ComplaintDuplicate
 from app.schemas.complaint import DuplicateCandidate, DuplicateCheckResponse
 
 
@@ -154,3 +155,53 @@ def find_duplicate_candidates(
         duplicate_warning=warning,
         candidates=top,
     )
+
+
+def obfuscate_coordinates(latitude: float, longitude: float, seed_id: str) -> Tuple[float, float]:
+    """
+    Coarsen coordinates for public map privacy (~100-150m grid + deterministic jitter)
+    so precise residential locations are not exposed publicly while markers stay distinct.
+    """
+    digest = hashlib.sha256(seed_id.encode("utf-8")).digest()
+    lat_jitter = ((digest[0] / 255.0) - 0.5) * 0.0008
+    lng_jitter = ((digest[1] / 255.0) - 0.5) * 0.0008
+    return round(round(latitude, 3) + lat_jitter, 5), round(round(longitude, 3) + lng_jitter, 5)
+
+
+def record_duplicate_links(
+    db: Session,
+    complaint: Complaint,
+    radius_meters: float = 400.0,
+) -> None:
+    """Persist high-similarity nearby active complaints in complaint_duplicates."""
+    result = find_duplicate_candidates(
+        db=db,
+        category=complaint.category,
+        latitude=complaint.latitude,
+        longitude=complaint.longitude,
+        title=complaint.title,
+        description=complaint.description,
+        image_data_url=complaint.image_url,
+        radius_meters=radius_meters,
+    )
+    for cand in result.candidates:
+        if cand.id == complaint.id:
+            continue
+        if cand.similarity_score < 0.45:
+            continue
+        exists = (
+            db.query(ComplaintDuplicate)
+            .filter(
+                ComplaintDuplicate.complaint_id == complaint.id,
+                ComplaintDuplicate.possible_duplicate_id == cand.id,
+            )
+            .first()
+        )
+        if not exists:
+            db.add(
+                ComplaintDuplicate(
+                    complaint_id=complaint.id,
+                    possible_duplicate_id=cand.id,
+                    similarity_score=cand.similarity_score,
+                )
+            )

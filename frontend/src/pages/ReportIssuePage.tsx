@@ -5,7 +5,6 @@ import {
   Camera,
   CheckCircle2,
   Loader2,
-  MapPin,
   Mic,
   MicOff,
   ShieldAlert,
@@ -21,15 +20,22 @@ import type {
   AIAnalyzeResult,
   ComplaintCategory,
   DuplicateCheckResult,
+  SeverityLabel,
   SupportedLanguage,
-  UrgencyLevel,
 } from "@/types/complaint";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Badge, StatusBadge, UrgencyBadge } from "@/components/ui/Badge";
 import { Input, Select, Textarea } from "@/components/ui/Input";
+import { LocationPickerMap } from "@/components/map/LocationPickerMap";
 
-const URGENCIES: UrgencyLevel[] = ["low", "medium", "high", "critical"];
+const SEVERITIES: SeverityLabel[] = ["Low", "Medium", "High", "Critical"];
+const SEVERITY_DEFAULT_SCORE: Record<SeverityLabel, number> = {
+  Low: 25,
+  Medium: 50,
+  High: 75,
+  Critical: 92,
+};
 const SPEECH_LANG_MAP: Record<SupportedLanguage, string> = {
   en: "en-IN",
   hi: "hi-IN",
@@ -80,12 +86,14 @@ export function ReportIssuePage() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<ComplaintCategory>("pothole_road_damage");
-  const [urgency, setUrgency] = useState<UrgencyLevel>("medium");
+  const [severity, setSeverity] = useState<SeverityLabel>("Medium");
+  const [urgencyScore, setUrgencyScore] = useState<number>(50);
   const [department, setDepartment] = useState("Roads & Highways");
   const [ward, setWard] = useState("Ward 4 - Central");
   const [address, setAddress] = useState("MG Road, Sector 4");
   const [latitude, setLatitude] = useState(28.6139);
   const [longitude, setLongitude] = useState(77.209);
+  const [duplicateRadius, setDuplicateRadius] = useState<number>(400);
   const [citizenName, setCitizenName] = useState(user?.name || "");
   const [citizenContact, setCitizenContact] = useState(user?.email || "");
 
@@ -160,7 +168,8 @@ export function ReportIssuePage() {
       const result = await api.analyzeImage(file, userHint, aiLanguage);
       setAiResult(result);
       setCategory(result.category);
-      setUrgency(result.severity.toLowerCase() as UrgencyLevel);
+      setSeverity(result.severity);
+      setUrgencyScore(result.urgency_score);
       setTitle(result.short_title);
       setDescription(result.detailed_description);
       setDepartment(result.recommended_department);
@@ -173,6 +182,7 @@ export function ReportIssuePage() {
         title: result.short_title,
         description: result.detailed_description,
         image_data_url: compressedDataUrl || undefined,
+        radius_meters: duplicateRadius,
       });
       setDuplicateResult(dupRes);
     } catch (err) {
@@ -193,6 +203,7 @@ export function ReportIssuePage() {
         title,
         description,
         image_data_url: compressedDataUrl || undefined,
+        radius_meters: duplicateRadius,
       });
       setDuplicateResult(dupRes);
     } catch {
@@ -202,23 +213,7 @@ export function ReportIssuePage() {
     }
   };
 
-  const handleUseGPS = () => {
-    if (!navigator.geolocation) {
-      setFormError("Geolocation is not supported by your browser.");
-      return;
-    }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setLatitude(Number(pos.coords.latitude.toFixed(5)));
-        setLongitude(Number(pos.coords.longitude.toFixed(5)));
-      },
-      () => {
-        setFormError("Location permission denied. You can enter coordinates or address manually.");
-      }
-    );
-  };
-
-  const handleEndorseDuplicate = async (dupId: number, refId: string) => {
+  const handleEndorseDuplicate = async (dupId: string, refId: string) => {
     try {
       await api.upvoteComplaint(dupId);
       navigate(`/track?ref=${refId}`);
@@ -250,19 +245,25 @@ export function ReportIssuePage() {
         title: title.trim(),
         description: description.trim(),
         category,
-        urgency,
-        department,
+        severity,
+        urgency_score: urgencyScore,
+        department_name: department,
         ward,
         address: address.trim(),
         latitude,
         longitude,
         image_url: compressedDataUrl || undefined,
-        citizen_name: citizenName.trim() || "Anonymous Citizen",
-        citizen_contact: citizenContact.trim() || undefined,
-        ai_confidence: aiResult?.confidence_score,
-        ai_summary: aiResult?.detected_issue,
+        ai_analysis: aiResult
+          ? {
+              detected_issue: aiResult.detected_issue,
+              confidence_score: aiResult.confidence_score,
+              suggested_action: aiResult.suggested_action,
+              safety_concerns: aiResult.safety_concerns,
+              analysis_source: aiResult.analysis_source,
+            }
+          : undefined,
       });
-      navigate(`/track?ref=${created.reference_id}`);
+      navigate(`/track?ref=${created.complaint_number}`);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Failed to submit complaint.");
     } finally {
@@ -480,7 +481,7 @@ export function ReportIssuePage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-civic-navy">
-                      {dup.reference_id}
+                      {dup.complaint_number}
                     </span>
                     <StatusBadge status={dup.status} />
                     <span className="text-xs text-slate-600">
@@ -494,7 +495,7 @@ export function ReportIssuePage() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  onClick={() => handleEndorseDuplicate(dup.id, dup.reference_id)}
+                  onClick={() => handleEndorseDuplicate(dup.id, dup.complaint_number)}
                 >
                   <ThumbsUp className="h-3.5 w-3.5" />
                   Endorse ({dup.upvotes})
@@ -512,15 +513,28 @@ export function ReportIssuePage() {
             title="2. Complaint Details & Location"
             subtitle="Review or edit the complaint details before submitting"
             action={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleCheckDuplicates}
-                disabled={checkingDuplicates}
-              >
-                {checkingDuplicates ? "Checking..." : "Check Duplicates"}
-              </Button>
+              <div className="flex items-center gap-2">
+                <select
+                  aria-label="Duplicate check radius"
+                  value={duplicateRadius}
+                  onChange={(e) => setDuplicateRadius(Number(e.target.value))}
+                  className="rounded-lg border border-civic-border bg-white px-2.5 py-1.5 text-xs focus:border-civic-navy focus:outline-none"
+                >
+                  <option value={200}>Radius: 200m</option>
+                  <option value={400}>Radius: 400m</option>
+                  <option value={800}>Radius: 800m</option>
+                  <option value={1500}>Radius: 1500m</option>
+                </select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCheckDuplicates}
+                  disabled={checkingDuplicates}
+                >
+                  {checkingDuplicates ? "Checking..." : "Check Duplicates"}
+                </Button>
+              </div>
             }
           />
           <div className="p-5 space-y-4">
@@ -538,13 +552,17 @@ export function ReportIssuePage() {
               </Select>
 
               <Select
-                label="Urgency Indicator *"
-                value={urgency}
-                onChange={(e) => setUrgency(e.target.value as UrgencyLevel)}
+                label="Severity Level *"
+                value={severity}
+                onChange={(e) => {
+                  const next = e.target.value as SeverityLabel;
+                  setSeverity(next);
+                  setUrgencyScore(SEVERITY_DEFAULT_SCORE[next]);
+                }}
               >
-                {URGENCIES.map((u) => (
-                  <option key={u} value={u}>
-                    {u.charAt(0).toUpperCase() + u.slice(1)}
+                {SEVERITIES.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
                   </option>
                 ))}
               </Select>
@@ -582,25 +600,30 @@ export function ReportIssuePage() {
               />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <LocationPickerMap
+              latitude={latitude}
+              longitude={longitude}
+              onChange={(lat, lng) => {
+                setLatitude(lat);
+                setLongitude(lng);
+              }}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Input
-                label="Latitude"
+                label="Latitude (manual override)"
                 type="number"
                 step="any"
                 value={latitude}
                 onChange={(e) => setLatitude(parseFloat(e.target.value) || 0)}
               />
               <Input
-                label="Longitude"
+                label="Longitude (manual override)"
                 type="number"
                 step="any"
                 value={longitude}
                 onChange={(e) => setLongitude(parseFloat(e.target.value) || 0)}
               />
-              <Button type="button" variant="outline" onClick={handleUseGPS}>
-                <MapPin className="h-4 w-4" />
-                Use GPS Location
-              </Button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-slate-100">

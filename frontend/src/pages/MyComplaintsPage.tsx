@@ -59,14 +59,18 @@ export function MyComplaintsPage() {
     } else if (sortBy === "oldest") {
       copy.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
     } else if (sortBy === "urgency") {
-      copy.sort((a, b) => (URGENCY_RANK[b.urgency] || 0) - (URGENCY_RANK[a.urgency] || 0));
+      copy.sort(
+        (a, b) =>
+          (URGENCY_RANK[b.severity.toLowerCase()] || 0) -
+          (URGENCY_RANK[a.severity.toLowerCase()] || 0)
+      );
     } else if (sortBy === "upvotes") {
       copy.sort((a, b) => b.upvotes - a.upvotes);
     }
     return copy;
   }, [complaints, sortBy]);
 
-  const handleUpvote = async (id: number) => {
+  const handleUpvote = async (id: string) => {
     try {
       const updated = await api.upvoteComplaint(id);
       setComplaints((prev) => prev.map((c) => (c.id === id ? updated : c)));
@@ -198,7 +202,7 @@ export function MyComplaintsPage() {
                 {sortedComplaints.map((item) => (
                   <tr key={item.id} className="hover:bg-slate-50/70">
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-civic-navy">
-                      {item.reference_id}
+                      {item.complaint_number}
                     </td>
                     <td className="px-4 py-3 font-medium text-slate-900 max-w-xs truncate">
                       {item.title}
@@ -210,7 +214,7 @@ export function MyComplaintsPage() {
                       <StatusBadge status={item.status} />
                     </td>
                     <td className="px-4 py-3">
-                      <UrgencyBadge urgency={item.urgency} />
+                      <UrgencyBadge urgency={item.severity} />
                     </td>
                     <td className="px-4 py-3 text-xs text-slate-500">
                       {formatDate(item.created_at)}
@@ -238,10 +242,10 @@ export function MyComplaintsPage() {
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs font-semibold text-civic-navy">
-                      {item.reference_id}
+                      {item.complaint_number}
                     </span>
                     <StatusBadge status={item.status} />
-                    <UrgencyBadge urgency={item.urgency} />
+                    <UrgencyBadge urgency={item.severity} />
                     <span className="text-xs text-slate-500">
                       {formatCategory(item.category)}
                     </span>
@@ -284,7 +288,7 @@ export function MyComplaintsPage() {
         title={activeComplaint?.title || "Complaint Details"}
         subtitle={
           activeComplaint
-            ? `${activeComplaint.reference_id} • ${activeComplaint.department}`
+            ? `${activeComplaint.complaint_number} • ${activeComplaint.department_name || "General Municipal Services"}`
             : undefined
         }
       >
@@ -292,7 +296,7 @@ export function MyComplaintsPage() {
           <div className="space-y-4 text-sm">
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={activeComplaint.status} />
-              <UrgencyBadge urgency={activeComplaint.urgency} />
+              <UrgencyBadge urgency={activeComplaint.severity} />
               <span className="text-xs text-slate-500">
                 {formatCategory(activeComplaint.category)}
               </span>
@@ -328,25 +332,25 @@ export function MyComplaintsPage() {
                 Recent Updates
               </div>
               <div className="space-y-2">
-                {activeComplaint.timeline.map((step) => (
+                {activeComplaint.updates.map((step) => (
                   <div
                     key={step.id}
                     className="rounded-lg border border-slate-100 bg-slate-50/70 px-3 py-2 text-xs"
                   >
                     <div className="flex justify-between font-semibold text-civic-navy">
-                      <span>{formatStatus(step.status)}</span>
+                      <span>{formatStatus(step.new_status)}</span>
                       <span className="text-slate-400 font-normal">
                         {formatDateTime(step.created_at)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-slate-600">{step.note}</p>
+                    <p className="mt-0.5 text-slate-600">{step.comment}</p>
                   </div>
                 ))}
               </div>
             </div>
 
             <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <Link to={`/track?ref=${activeComplaint.reference_id}`}>
+              <Link to={`/track?ref=${activeComplaint.complaint_number}`}>
                 <Button size="sm">Open Full Tracking Page</Button>
               </Link>
             </div>

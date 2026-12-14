@@ -274,13 +274,13 @@ def test_duplicate_detection_image_similarity(test_client):
             "title": "Water Pipe Leak at Park Gate",
             "description": "Water leaking continuously near park gate.",
             "category": "water_leakage",
-            "urgency": "high",
+            "severity": "High",
+            "urgency_score": 80,
             "ward": "Ward 1",
             "address": "10 Park Road",
             "latitude": 28.6500,
             "longitude": 77.2500,
             "image_url": data_url,
-            "citizen_name": "Test Citizen",
         },
     )
     assert create_resp.status_code == 201

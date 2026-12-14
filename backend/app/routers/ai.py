@@ -57,6 +57,7 @@ def check_duplicates(payload: DuplicateCheckRequest, db: Session = Depends(get_d
         title=payload.title,
         description=payload.description,
         image_data_url=payload.image_data_url,
+        radius_meters=payload.radius_meters,
     )
 
 

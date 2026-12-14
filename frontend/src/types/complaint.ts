@@ -20,40 +20,91 @@ export type ComplaintStatus =
   | "resolved"
   | "rejected";
 
-export interface TimelineEntry {
-  id: number;
-  status: string;
-  note: string;
-  actor: string;
+export interface ComplaintUpdateEntry {
+  id: string;
+  complaint_id: string;
+  updated_by?: string | null;
+  actor_name?: string | null;
+  previous_status?: string | null;
+  new_status: string;
+  comment: string;
   created_at: string;
 }
 
+export interface ResolutionEvidenceEntry {
+  id: string;
+  complaint_id: string;
+  image_url: string;
+  description: string;
+  uploaded_by?: string | null;
+  created_at: string;
+}
+
+export interface DuplicatePairEntry {
+  id: string;
+  complaint_id: string;
+  possible_duplicate_id: string;
+  possible_duplicate_number?: string | null;
+  possible_duplicate_title?: string | null;
+  similarity_score: number;
+}
+
 export interface Complaint {
-  id: number;
-  reference_id: string;
+  id: string;
+  complaint_number: string;
+  citizen_id: string;
+  citizen_name?: string | null;
   title: string;
   description: string;
   category: ComplaintCategory;
-  urgency: UrgencyLevel;
+  severity: SeverityLabel;
+  urgency_score: number;
+  latitude: number;
+  longitude: number;
+  address: string;
+  ward: string;
+  image_url?: string | null;
   status: ComplaintStatus;
-  department: string;
+  assigned_department?: string | null;
+  department_name?: string | null;
+  assigned_officer?: string | null;
+  officer_name?: string | null;
+  ai_analysis?: Record<string, unknown> | null;
+  upvotes: number;
+  created_at: string;
+  updated_at: string;
+  updates: ComplaintUpdateEntry[];
+  evidence: ResolutionEvidenceEntry[];
+  possible_duplicates: DuplicatePairEntry[];
+  coordinates_obfuscated: boolean;
+}
+
+export interface NearbyComplaint {
+  id: string;
+  complaint_number: string;
+  title: string;
+  category: string;
+  severity: SeverityLabel;
+  urgency_score: number;
+  status: string;
   ward: string;
   address: string;
   latitude: number;
   longitude: number;
-  image_url?: string | null;
-  citizen_name: string;
-  citizen_contact?: string | null;
-  assigned_officer?: string | null;
-  resolution_notes?: string | null;
-  resolution_photo_url?: string | null;
-  internal_notes?: string | null;
+  distance_meters: number;
   upvotes: number;
-  ai_confidence?: number | null;
-  ai_summary?: string | null;
   created_at: string;
-  updated_at: string;
-  timeline: TimelineEntry[];
+  is_possible_duplicate: boolean;
+  similarity_score?: number | null;
+  coordinates_obfuscated: boolean;
+}
+
+export interface NearbyComplaintsResponse {
+  center_latitude: number;
+  center_longitude: number;
+  radius_meters: number;
+  total: number;
+  items: NearbyComplaint[];
 }
 
 export interface AIAnalyzeResult {
@@ -79,8 +130,8 @@ export interface AIAnalyzeResult {
 }
 
 export interface DuplicateCandidate {
-  id: number;
-  reference_id: string;
+  id: string;
+  complaint_number: string;
   title: string;
   category: string;
   status: string;
@@ -112,11 +163,10 @@ export interface AIChatResponse {
 }
 
 export interface NotificationItem {
-  id: number;
-  complaint_reference?: string | null;
-  title: string;
+  id: string;
+  user_id: string;
+  complaint_id?: string | null;
   message: string;
-  type: string;
   is_read: boolean;
   created_at: string;
 }
@@ -131,4 +181,12 @@ export interface AnalyticsSummary {
   by_category: { category: string; count: number }[];
   by_status: { status: string; count: number }[];
   by_ward: { ward: string; count: number; open_count: number }[];
+  by_department: {
+    department_id?: string | null;
+    department_name: string;
+    total: number;
+    resolved: number;
+    open: number;
+    resolution_rate_percent: number;
+  }[];
 }

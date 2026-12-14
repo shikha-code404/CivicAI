@@ -102,11 +102,11 @@ export function TrackComplaintPage() {
         <Card>
           <CardHeader
             title={complaint.title}
-            subtitle={`Complaint ID: ${complaint.reference_id}`}
+            subtitle={`Complaint ID: ${complaint.complaint_number}`}
             action={
               <div className="flex items-center gap-2">
                 <StatusBadge status={complaint.status} />
-                <UrgencyBadge urgency={complaint.urgency} />
+                <UrgencyBadge urgency={complaint.severity} />
               </div>
             }
           />
@@ -125,7 +125,7 @@ export function TrackComplaintPage() {
                 <span className="text-slate-500 block">Assigned Department</span>
                 <span className="font-semibold text-civic-navy mt-1 inline-flex items-center gap-1">
                   <Building2 className="h-3.5 w-3.5 shrink-0" />
-                  {complaint.department}
+                  {complaint.department_name || "General Municipal Services"}
                 </span>
               </div>
               <div>
@@ -149,7 +149,7 @@ export function TrackComplaintPage() {
                 <UserCheck className="h-4 w-4 text-civic-navy" />
                 Assigned Officer:{" "}
                 <strong className="text-slate-900">
-                  {complaint.assigned_officer || "Pending Assignment"}
+                  {complaint.officer_name || "Pending Assignment"}
                 </strong>
               </span>
               <span>•</span>
@@ -159,7 +159,7 @@ export function TrackComplaintPage() {
             </div>
 
             {/* Evidence & Resolution Photos */}
-            {(complaint.image_url || complaint.resolution_photo_url) && (
+            {(complaint.image_url || complaint.evidence.length > 0) && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {complaint.image_url && (
                   <div className="rounded-xl border border-civic-border p-3 bg-civic-surface">
@@ -174,29 +174,22 @@ export function TrackComplaintPage() {
                     />
                   </div>
                 )}
-                {complaint.resolution_photo_url && (
-                  <div className="rounded-xl border border-emerald-200 p-3 bg-emerald-50/40">
+                {complaint.evidence.map((ev) => (
+                  <div key={ev.id} className="rounded-xl border border-emerald-200 p-3 bg-emerald-50/40">
                     <div className="text-xs font-semibold text-civic-green mb-2 flex items-center gap-1.5">
                       <CheckCircle2 className="h-3.5 w-3.5" />
-                      Official Resolution Proof Photo
+                      Officer Submitted Evidence
                     </div>
                     <img
-                      src={complaint.resolution_photo_url}
-                      alt="Resolution proof"
+                      src={ev.image_url}
+                      alt={ev.description || "Resolution evidence"}
                       className="h-48 w-full rounded-lg object-cover border border-emerald-200"
                     />
+                    {ev.description && (
+                      <p className="mt-2 text-xs text-slate-600">{ev.description}</p>
+                    )}
                   </div>
-                )}
-              </div>
-            )}
-
-            {complaint.resolution_notes && (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
-                <div className="font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4 text-civic-green" />
-                  Official Officer Resolution Update
-                </div>
-                <p className="mt-1 leading-relaxed">{complaint.resolution_notes}</p>
+                ))}
               </div>
             )}
 
@@ -206,21 +199,23 @@ export function TrackComplaintPage() {
                 Status Timeline &amp; Officer Updates
               </h4>
               <ol className="relative border-l border-slate-200 ml-2.5 space-y-5">
-                {complaint.timeline.map((step) => (
+                {complaint.updates.map((step) => (
                   <li key={step.id} className="ml-5">
                     <span className="absolute -left-2 flex h-4 w-4 items-center justify-center rounded-full bg-civic-navy text-white">
                       <Clock className="h-2.5 w-2.5" />
                     </span>
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-civic-navy">
-                        {formatStatus(step.status)}
+                        {formatStatus(step.new_status)}
                       </span>
                       <span className="text-[11px] text-slate-400">
                         {formatDateTime(step.created_at)}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-700">{step.note}</p>
-                    <p className="text-[11px] text-slate-400">Actor: {step.actor}</p>
+                    <p className="mt-0.5 text-xs text-slate-700">{step.comment}</p>
+                    <p className="text-[11px] text-slate-400">
+                      Actor: {step.actor_name || "System"}
+                    </p>
                   </li>
                 ))}
               </ol>

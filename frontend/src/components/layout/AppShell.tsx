@@ -224,7 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           )}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-slate-800">{n.title}</span>
+                            <span className="font-semibold text-slate-800">Update</span>
                             <span className="text-[10px] text-slate-400">
                               {formatDateTime(n.created_at)}
                             </span>

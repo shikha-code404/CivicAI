@@ -170,8 +170,38 @@ class ComplaintOut(BaseModel):
     updated_at: datetime
     updates: List[ComplaintUpdateOut] = []
     evidence: List[ResolutionEvidenceOut] = []
+    possible_duplicates: List[DuplicatePairOut] = []
+    coordinates_obfuscated: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class NearbyComplaintOut(BaseModel):
+    id: str
+    complaint_number: str
+    title: str
+    category: str
+    severity: SeverityLabel
+    urgency_score: int
+    status: str
+    ward: str
+    address: str
+    latitude: float
+    longitude: float
+    distance_meters: float
+    upvotes: int
+    created_at: datetime
+    is_possible_duplicate: bool = False
+    similarity_score: Optional[float] = None
+    coordinates_obfuscated: bool = False
+
+
+class NearbyComplaintsResponse(BaseModel):
+    center_latitude: float
+    center_longitude: float
+    radius_meters: float
+    total: int
+    items: List[NearbyComplaintOut]
 
 
 class PaginatedComplaintsOut(BaseModel):
@@ -212,6 +242,7 @@ class DuplicateCheckRequest(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
     image_data_url: Optional[str] = None
+    radius_meters: float = Field(default=400.0, ge=50.0, le=5000.0)
 
 
 class DuplicateCandidate(BaseModel):

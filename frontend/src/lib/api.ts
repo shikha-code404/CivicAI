@@ -6,12 +6,14 @@ import type {
   ComplaintCategory,
   ComplaintStatus,
   DuplicateCheckResult,
+  NearbyComplaintsResponse,
   NotificationItem,
+  SeverityLabel,
   SupportedLanguage,
-  UrgencyLevel,
 } from "@/types/complaint";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+export const TOKEN_STORAGE_KEY = "civicai_access_token";
 
 class ApiError extends Error {
   status: number;
@@ -21,11 +23,35 @@ class ApiError extends Error {
   }
 }
 
+export interface AuthProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  phone?: string | null;
+  role: "citizen" | "officer" | "admin";
+  preferred_language: SupportedLanguage;
+  created_at: string;
+}
+
+export interface AuthTokenResponse {
+  access_token: string;
+  token_type: string;
+  user: AuthProfile;
+}
+
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  let token: string | null = null;
+  try {
+    token = localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
       ...(options?.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options?.headers,
     },
   });
@@ -50,35 +76,80 @@ export interface CreateComplaintPayload {
   title: string;
   description: string;
   category: ComplaintCategory;
-  urgency: UrgencyLevel;
-  department?: string;
-  ward: string;
-  address: string;
+  severity: SeverityLabel;
+  urgency_score: number;
   latitude: number;
   longitude: number;
+  address: string;
+  ward: string;
   image_url?: string;
-  citizen_name: string;
-  citizen_contact?: string;
-  ai_confidence?: number;
-  ai_summary?: string;
+  department_name?: string;
+  ai_analysis?: Record<string, unknown>;
 }
 
 export const api = {
   health: () => request<{ status: string; demo_mode: boolean; ai_mode: string }>("/health"),
 
+  login: (email: string, password: string) =>
+    request<AuthTokenResponse>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  signup: (payload: {
+    full_name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    preferred_language?: SupportedLanguage;
+  }) =>
+    request<AuthTokenResponse>("/auth/signup", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getMe: () => request<AuthProfile>("/auth/me"),
+
   listComplaints: (params?: {
     status?: string;
     category?: string;
-    urgency?: string;
+    severity?: string;
+    ward?: string;
+    date_from?: string;
+    date_to?: string;
     search?: string;
+    assigned_to_me?: boolean;
   }) => {
     const sp = new URLSearchParams();
     if (params?.status && params.status !== "all") sp.set("status", params.status);
     if (params?.category && params.category !== "all") sp.set("category", params.category);
-    if (params?.urgency && params.urgency !== "all") sp.set("urgency", params.urgency);
+    if (params?.severity && params.severity !== "all") sp.set("severity", params.severity);
+    if (params?.ward && params.ward !== "all") sp.set("ward", params.ward);
+    if (params?.date_from) sp.set("date_from", params.date_from);
+    if (params?.date_to) sp.set("date_to", params.date_to);
     if (params?.search) sp.set("search", params.search);
+    if (params?.assigned_to_me) sp.set("assigned_to_me", "true");
     const qs = sp.toString();
     return request<Complaint[]>(`/complaints${qs ? `?${qs}` : ""}`);
+  },
+
+  getNearbyComplaints: (params: {
+    latitude: number;
+    longitude: number;
+    radius_meters?: number;
+    category?: string;
+    status?: string;
+    reference_complaint_id?: string;
+  }) => {
+    const sp = new URLSearchParams({
+      latitude: String(params.latitude),
+      longitude: String(params.longitude),
+      radius_meters: String(params.radius_meters ?? 500),
+    });
+    if (params.category && params.category !== "all") sp.set("category", params.category);
+    if (params.status && params.status !== "all") sp.set("status", params.status);
+    if (params.reference_complaint_id) sp.set("reference_complaint_id", params.reference_complaint_id);
+    return request<NearbyComplaintsResponse>(`/complaints/nearby?${sp.toString()}`);
   },
 
   createComplaint: (payload: CreateComplaintPayload) =>
@@ -91,15 +162,12 @@ export const api = {
     request<Complaint>(`/complaints/track/${encodeURIComponent(referenceId)}`),
 
   updateComplaintStatus: (
-    complaintId: number,
+    complaintId: string,
     payload: {
       status: ComplaintStatus;
-      note: string;
+      comment: string;
       assigned_officer?: string;
-      resolution_notes?: string;
-      resolution_photo_url?: string;
-      internal_notes?: string;
-      actor?: string;
+      assigned_department?: string;
     }
   ) =>
     request<Complaint>(`/complaints/${complaintId}/status`, {
@@ -107,7 +175,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  upvoteComplaint: (complaintId: number) =>
+  upvoteComplaint: (complaintId: string) =>
     request<Complaint>(`/complaints/${complaintId}/upvote`, {
       method: "POST",
     }),
@@ -130,6 +198,7 @@ export const api = {
     title?: string;
     description?: string;
     image_data_url?: string;
+    radius_meters?: number;
   }) =>
     request<DuplicateCheckResult>("/ai/check-duplicates", {
       method: "POST",
@@ -146,11 +215,11 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getAnalytics: () => request<AnalyticsSummary>("/analytics/summary"),
+  getAnalytics: () => request<AnalyticsSummary>("/analytics"),
 
   listNotifications: () => request<NotificationItem[]>("/notifications"),
 
-  markNotificationRead: (id: number) =>
+  markNotificationRead: (id: string) =>
     request<NotificationItem>(`/notifications/${id}/read`, { method: "PATCH" }),
 
   markAllNotificationsRead: () =>

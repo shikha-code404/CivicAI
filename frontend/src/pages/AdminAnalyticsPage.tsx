@@ -53,11 +53,12 @@ export function AdminAnalyticsPage() {
   const departmentStats = useMemo(() => {
     const map = new Map<string, { total: number; resolved: number; open: number }>();
     for (const c of complaints) {
-      const curr = map.get(c.department) || { total: 0, resolved: 0, open: 0 };
+      const dept = c.department_name || "General Municipal Services";
+      const curr = map.get(dept) || { total: 0, resolved: 0, open: 0 };
       curr.total += 1;
       if (c.status === "resolved") curr.resolved += 1;
       else curr.open += 1;
-      map.set(c.department, curr);
+      map.set(dept, curr);
     }
     return Array.from(map.entries()).map(([department, vals]) => ({
       department,

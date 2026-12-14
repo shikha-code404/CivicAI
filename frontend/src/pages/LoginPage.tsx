@@ -29,9 +29,17 @@ export function LoginPage() {
     }
   };
 
-  const handleDemoLogin = (role: UserRole) => {
-    const user = loginAsDemoRole(role);
-    navigate(getDefaultRouteForRole(user.role));
+  const handleDemoLogin = async (role: UserRole) => {
+    setError(null);
+    setLoading(true);
+    try {
+      const user = await loginAsDemoRole(role);
+      navigate(getDefaultRouteForRole(user.role));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Demo sign in failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState } from "react";
+import { api, AuthProfile, TOKEN_STORAGE_KEY } from "@/lib/api";
 
 export type UserRole = "citizen" | "officer" | "admin";
 
@@ -12,39 +13,31 @@ export interface AuthUser {
 
 interface AuthContextValue {
   user: AuthUser | null;
-  login: (email: string, password: string, role?: UserRole) => Promise<AuthUser>;
-  signup: (name: string, email: string, password: string, role: UserRole) => Promise<AuthUser>;
+  login: (email: string, password: string) => Promise<AuthUser>;
+  signup: (name: string, email: string, password: string, role?: UserRole) => Promise<AuthUser>;
   requestPasswordReset: (email: string) => Promise<void>;
-  loginAsDemoRole: (role: UserRole) => AuthUser;
+  loginAsDemoRole: (role: UserRole) => Promise<AuthUser>;
   logout: () => void;
 }
 
 const STORAGE_KEY = "civicai_auth_user";
 
-const DEMO_USERS: Record<UserRole, AuthUser> = {
-  citizen: {
-    id: "demo-citizen-1",
-    name: "Aarav Sharma",
-    email: "citizen@civicai.demo",
-    role: "citizen",
-  },
-  officer: {
-    id: "demo-officer-1",
-    name: "Eng. Rajesh Verma",
-    email: "officer@civicai.demo",
-    role: "officer",
-    department: "Roads & Highways",
-  },
-  admin: {
-    id: "demo-admin-1",
-    name: "Dr. Meera Iyer",
-    email: "admin@civicai.demo",
-    role: "admin",
-    department: "Municipal Commissioner Office",
-  },
+const DEMO_CREDENTIALS: Record<UserRole, { email: string; password: string }> = {
+  citizen: { email: "citizen@civicai.demo", password: "CivicAI123!" },
+  officer: { email: "officer@civicai.demo", password: "CivicAI123!" },
+  admin: { email: "admin@civicai.demo", password: "CivicAI123!" },
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+function toAuthUser(profile: AuthProfile): AuthUser {
+  return {
+    id: profile.id,
+    name: profile.full_name,
+    email: profile.email,
+    role: profile.role,
+  };
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(() => {
@@ -56,61 +49,40 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   });
 
-  const persistUser = (u: AuthUser | null) => {
+  const persistSession = (u: AuthUser | null, token?: string | null) => {
     setUser(u);
     try {
-      if (u) {
+      if (u && token) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(u));
+        localStorage.setItem(TOKEN_STORAGE_KEY, token);
       } else {
         localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(TOKEN_STORAGE_KEY);
       }
     } catch {
       // ignore storage errors
     }
   };
 
-  const login = async (email: string, password: string, role?: UserRole): Promise<AuthUser> => {
-    if (!email.includes("@") || password.length < 6) {
-      throw new Error("Please enter a valid email and a password of at least 6 characters.");
-    }
-    const inferredRole: UserRole =
-      role ||
-      (email.toLowerCase().includes("admin")
-        ? "admin"
-        : email.toLowerCase().includes("officer")
-        ? "officer"
-        : "citizen");
-
-    const nextUser: AuthUser = {
-      ...DEMO_USERS[inferredRole],
-      email: email.trim(),
-      name:
-        email.toLowerCase() === DEMO_USERS[inferredRole].email
-          ? DEMO_USERS[inferredRole].name
-          : email.split("@")[0].replace(/[._-]/g, " ").replace(/\b\w/g, (l) => l.toUpperCase()),
-    };
-    persistUser(nextUser);
+  const login = async (email: string, password: string): Promise<AuthUser> => {
+    const res = await api.login(email.trim(), password);
+    const nextUser = toAuthUser(res.user);
+    persistSession(nextUser, res.access_token);
     return nextUser;
   };
 
   const signup = async (
     name: string,
     email: string,
-    password: string,
-    role: UserRole
+    password: string
   ): Promise<AuthUser> => {
-    if (name.trim().length < 2) throw new Error("Name must be at least 2 characters.");
-    if (!email.includes("@")) throw new Error("Please enter a valid email address.");
-    if (password.length < 6) throw new Error("Password must be at least 6 characters.");
-
-    const nextUser: AuthUser = {
-      id: `user-${Date.now()}`,
-      name: name.trim(),
+    const res = await api.signup({
+      full_name: name.trim(),
       email: email.trim(),
-      role,
-      department: role === "officer" ? "Public Works" : undefined,
-    };
-    persistUser(nextUser);
+      password,
+    });
+    const nextUser = toAuthUser(res.user);
+    persistSession(nextUser, res.access_token);
     return nextUser;
   };
 
@@ -118,17 +90,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!email.includes("@")) {
       throw new Error("Please enter a valid email address.");
     }
-    // Demo mode confirmation
     await new Promise((r) => setTimeout(r, 400));
   };
 
-  const loginAsDemoRole = (role: UserRole): AuthUser => {
-    const demo = DEMO_USERS[role];
-    persistUser(demo);
-    return demo;
+  const loginAsDemoRole = async (role: UserRole): Promise<AuthUser> => {
+    const creds = DEMO_CREDENTIALS[role];
+    return login(creds.email, creds.password);
   };
 
-  const logout = () => persistUser(null);
+  const logout = () => persistSession(null, null);
 
   return (
     <AuthContext.Provider
