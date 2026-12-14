@@ -3,6 +3,7 @@ import type {
   AIAnalyzeResult,
   AIChatResponse,
   AnalyticsSummary,
+  CivicInsightsResponse,
   Complaint,
   ComplaintCategory,
   ComplaintStatus,
@@ -265,7 +266,43 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  getAnalytics: () => request<AnalyticsSummary>("/analytics"),
+  getAnalytics: (params?: { date_from?: string; date_to?: string; category?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.date_from) sp.set("date_from", params.date_from);
+    if (params?.date_to) sp.set("date_to", params.date_to);
+    if (params?.category && params.category !== "all") sp.set("category", params.category);
+    const qs = sp.toString();
+    return request<AnalyticsSummary>(`/analytics${qs ? `?${qs}` : ""}`);
+  },
+
+  getAnalyticsInsights: (params?: { date_from?: string; date_to?: string; category?: string }) => {
+    const sp = new URLSearchParams();
+    if (params?.date_from) sp.set("date_from", params.date_from);
+    if (params?.date_to) sp.set("date_to", params.date_to);
+    if (params?.category && params.category !== "all") sp.set("category", params.category);
+    const qs = sp.toString();
+    return request<CivicInsightsResponse>(`/analytics/insights${qs ? `?${qs}` : ""}`);
+  },
+
+  exportAnalyticsCsv: async (params?: {
+    date_from?: string;
+    date_to?: string;
+    category?: string;
+  }) => {
+    const sp = new URLSearchParams();
+    if (params?.date_from) sp.set("date_from", params.date_from);
+    if (params?.date_to) sp.set("date_to", params.date_to);
+    if (params?.category && params.category !== "all") sp.set("category", params.category);
+    const qs = sp.toString();
+    const token = localStorage.getItem(TOKEN_STORAGE_KEY);
+    const response = await fetch(`${API_BASE}/analytics/export${qs ? `?${qs}` : ""}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) {
+      throw new ApiError(`CSV export failed (${response.status})`, response.status);
+    }
+    return response.text();
+  },
 
   listNotifications: () => request<NotificationItem[]>("/notifications"),
 

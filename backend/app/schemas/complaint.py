@@ -349,6 +349,26 @@ class StatusCount(BaseModel):
     count: int
 
 
+class SeverityCount(BaseModel):
+    severity: str
+    count: int
+
+
+class TrendPoint(BaseModel):
+    label: str
+    reported: int
+    resolved: int
+
+
+class HotspotPoint(BaseModel):
+    ward: str
+    latitude: float
+    longitude: float
+    total: int
+    open_count: int
+    critical_or_high: int
+
+
 class WardCount(BaseModel):
     ward: str
     count: int
@@ -362,6 +382,7 @@ class DepartmentPerf(BaseModel):
     resolved: int
     open: int
     resolution_rate_percent: float
+    avg_resolution_hours: Optional[float] = None
 
 
 class AnalyticsSummary(BaseModel):
@@ -371,10 +392,32 @@ class AnalyticsSummary(BaseModel):
     critical_complaints: int
     resolution_rate_percent: float
     avg_resolution_hours: float
+    demo_record_count: int = 0
+    live_record_count: int = 0
     by_category: List[CategoryCount]
     by_status: List[StatusCount]
+    by_severity: List[SeverityCount] = []
     by_ward: List[WardCount]
     by_department: List[DepartmentPerf]
+    weekly_trends: List[TrendPoint] = []
+    monthly_trends: List[TrendPoint] = []
+    hotspots: List[HotspotPoint] = []
+
+
+class CivicInsightItem(BaseModel):
+    kind: str
+    title: str
+    detail: str
+    severity: Literal["info", "warning", "critical"] = "info"
+
+
+class CivicInsightsResponse(BaseModel):
+    sufficient_data: bool
+    record_count: int
+    executive_summary: str
+    insights: List[CivicInsightItem]
+    analysis_source: Literal["gemini_analytics", "deterministic_db"]
+    is_demo_output: bool
 
 
 class CitizenDashboardOut(BaseModel):

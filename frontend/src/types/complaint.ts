@@ -194,8 +194,11 @@ export interface AnalyticsSummary {
   critical_complaints: number;
   resolution_rate_percent: number;
   avg_resolution_hours: number;
+  demo_record_count: number;
+  live_record_count: number;
   by_category: { category: string; count: number }[];
   by_status: { status: string; count: number }[];
+  by_severity: { severity: string; count: number }[];
   by_ward: { ward: string; count: number; open_count: number }[];
   by_department: {
     department_id?: string | null;
@@ -204,7 +207,34 @@ export interface AnalyticsSummary {
     resolved: number;
     open: number;
     resolution_rate_percent: number;
+    avg_resolution_hours?: number | null;
   }[];
+  weekly_trends: { label: string; reported: number; resolved: number }[];
+  monthly_trends: { label: string; reported: number; resolved: number }[];
+  hotspots: {
+    ward: string;
+    latitude: number;
+    longitude: number;
+    total: number;
+    open_count: number;
+    critical_or_high: number;
+  }[];
+}
+
+export interface CivicInsightItem {
+  kind: string;
+  title: string;
+  detail: string;
+  severity: "info" | "warning" | "critical";
+}
+
+export interface CivicInsightsResponse {
+  sufficient_data: boolean;
+  record_count: number;
+  executive_summary: string;
+  insights: CivicInsightItem[];
+  analysis_source: "gemini_analytics" | "deterministic_db";
+  is_demo_output: boolean;
 }
 
 export interface DepartmentItem {
