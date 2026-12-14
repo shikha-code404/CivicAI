@@ -41,6 +41,16 @@ class Settings(BaseSettings):
     def ai_demo_mode(self) -> bool:
         return self.DEMO_MODE or not bool(self.GEMINI_API_KEY.strip())
 
+    def validate_production_security(self) -> None:
+        if (
+            self.APP_ENV.lower() == "production"
+            and not self.SUPABASE_JWT_SECRET.strip()
+            and self.APP_JWT_SECRET == "civicai-dev-jwt-secret-change-in-production"
+        ):
+            raise RuntimeError(
+                "Insecure default APP_JWT_SECRET cannot be used when APP_ENV=production."
+            )
+
 
 @lru_cache
 def get_settings() -> Settings:

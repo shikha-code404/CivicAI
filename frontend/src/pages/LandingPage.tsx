@@ -373,7 +373,7 @@ export function LandingPage() {
                 </h3>
                 <p className="mt-1.5 text-sm text-slate-600">
                   Mobile-first layout with voice-to-text input, keyboard navigation, and English,
-                  Hindi, and Spanish language support.
+                  Hindi, and Marathi language support.
                 </p>
               </Card>
             </div>

@@ -379,6 +379,12 @@ def create_complaint(
         db.add(dept)
         db.flush()
 
+    image_url = (
+        _validate_evidence_image_url(payload.image_url)
+        if payload.image_url and payload.image_url.strip()
+        else None
+    )
+
     now = datetime.now(timezone.utc)
     sla_hours = 12 if payload.severity == "Critical" else 24 if payload.severity == "High" else 48
     complaint_number = _generate_complaint_number(db)
@@ -394,7 +400,7 @@ def create_complaint(
         longitude=payload.longitude,
         address=payload.address.strip(),
         ward=payload.ward.strip(),
-        image_url=payload.image_url,
+        image_url=image_url,
         status="submitted",
         assigned_department=dept.id,
         sla_due_at=now + timedelta(hours=sla_hours),

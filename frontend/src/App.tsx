@@ -1,22 +1,42 @@
-import React from "react";
+import React, { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth, UserRole } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
 import { AppShell } from "@/components/layout/AppShell";
+import { LoadingState } from "@/components/ui/StateFeedback";
 import { LandingPage } from "@/pages/LandingPage";
 import { LoginPage } from "@/pages/LoginPage";
 import { SignupPage } from "@/pages/SignupPage";
 import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
-import { CitizenDashboard } from "@/pages/CitizenDashboard";
-import { ReportIssuePage } from "@/pages/ReportIssuePage";
-import { TrackComplaintPage } from "@/pages/TrackComplaintPage";
-import { MyComplaintsPage } from "@/pages/MyComplaintsPage";
-import { MapViewPage } from "@/pages/MapViewPage";
-import { OfficerDashboardPage } from "@/pages/OfficerDashboardPage";
-import { AdminAnalyticsPage } from "@/pages/AdminAnalyticsPage";
+
+const CitizenDashboard = lazy(() =>
+  import("@/pages/CitizenDashboard").then((m) => ({ default: m.CitizenDashboard }))
+);
+const ReportIssuePage = lazy(() =>
+  import("@/pages/ReportIssuePage").then((m) => ({ default: m.ReportIssuePage }))
+);
+const TrackComplaintPage = lazy(() =>
+  import("@/pages/TrackComplaintPage").then((m) => ({ default: m.TrackComplaintPage }))
+);
+const MyComplaintsPage = lazy(() =>
+  import("@/pages/MyComplaintsPage").then((m) => ({ default: m.MyComplaintsPage }))
+);
+const MapViewPage = lazy(() =>
+  import("@/pages/MapViewPage").then((m) => ({ default: m.MapViewPage }))
+);
+const OfficerDashboardPage = lazy(() =>
+  import("@/pages/OfficerDashboardPage").then((m) => ({ default: m.OfficerDashboardPage }))
+);
+const AdminAnalyticsPage = lazy(() =>
+  import("@/pages/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage }))
+);
 
 function WithShell({ children }: { children: React.ReactNode }) {
-  return <AppShell>{children}</AppShell>;
+  return (
+    <AppShell>
+      <Suspense fallback={<LoadingState label="Loading workspace..." />}>{children}</Suspense>
+    </AppShell>
+  );
 }
 
 function RequireRole({

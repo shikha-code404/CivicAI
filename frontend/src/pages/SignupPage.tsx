@@ -1,10 +1,10 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, ShieldCheck } from "lucide-react";
-import { getDefaultRouteForRole, useAuth, UserRole } from "@/lib/auth";
+import { getDefaultRouteForRole, useAuth } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
+import { Input } from "@/components/ui/Input";
 
 export function SignupPage() {
   const { signup } = useAuth();
@@ -13,7 +13,6 @@ export function SignupPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<UserRole>("citizen");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -22,7 +21,7 @@ export function SignupPage() {
     setError(null);
     setLoading(true);
     try {
-      const user = await signup(name, email, password, role);
+      const user = await signup(name, email, password, "citizen");
       navigate(getDefaultRouteForRole(user.role));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed");
@@ -79,16 +78,6 @@ export function SignupPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 6 characters"
             />
-            <Select
-              label="Account Role (Demo Mode)"
-              value={role}
-              onChange={(e) => setRole(e.target.value as UserRole)}
-            >
-              <option value="citizen">Citizen</option>
-              <option value="officer">Municipal Officer</option>
-              <option value="admin">City Administrator</option>
-            </Select>
-
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? "Creating account..." : "Create Account"}
             </Button>
