@@ -1,0 +1,53 @@
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from app.core.config import get_settings
+from app.core.database import Base, SessionLocal, engine
+from app.routers import ai, analytics, complaints, health, notifications
+from app.services.seed_service import seed_demo_data
+
+settings = get_settings()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    if settings.DEMO_MODE:
+        db = SessionLocal()
+        try:
+            seed_demo_data(db)
+        finally:
+            db.close()
+    yield
+
+
+app = FastAPI(
+    title="CivicAI API",
+    description="AI-Powered Civic Grievance Redressal Platform REST API",
+    version="0.1.0",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+API_PREFIX = "/api/v1"
+app.include_router(health.router, prefix=API_PREFIX)
+app.include_router(ai.router, prefix=API_PREFIX)
+app.include_router(complaints.router, prefix=API_PREFIX)
+app.include_router(analytics.router, prefix=API_PREFIX)
+app.include_router(notifications.router, prefix=API_PREFIX)
+
+
+@app.get("/")
+def root():
+    return {
+        "name": settings.APP_NAME,
+        "docs": "/docs",
+        "health": f"{API_PREFIX}/health",
+    }

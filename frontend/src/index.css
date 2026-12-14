@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  body {
+    @apply bg-white text-slate-900 font-sans;
+  }
+}
+
+/* Ensure Leaflet map containers render cleanly */
+.leaflet-container {
+  font-family: inherit;
+  z-index: 10;
+}

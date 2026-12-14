@@ -1,0 +1,134 @@
+export type ComplaintCategory =
+  | "pothole_road_damage"
+  | "garbage_waste_overflow"
+  | "broken_streetlight"
+  | "water_leakage"
+  | "drainage_sewage"
+  | "damaged_footpath"
+  | "traffic_signal_damage"
+  | "public_property_damage"
+  | "other_civic_issues";
+
+export type UrgencyLevel = "low" | "medium" | "high" | "critical";
+export type SeverityLabel = "Low" | "Medium" | "High" | "Critical";
+export type SupportedLanguage = "en" | "hi" | "mr";
+
+export type ComplaintStatus =
+  | "submitted"
+  | "acknowledged"
+  | "in_progress"
+  | "resolved"
+  | "rejected";
+
+export interface TimelineEntry {
+  id: number;
+  status: string;
+  note: string;
+  actor: string;
+  created_at: string;
+}
+
+export interface Complaint {
+  id: number;
+  reference_id: string;
+  title: string;
+  description: string;
+  category: ComplaintCategory;
+  urgency: UrgencyLevel;
+  status: ComplaintStatus;
+  department: string;
+  ward: string;
+  address: string;
+  latitude: number;
+  longitude: number;
+  image_url?: string | null;
+  citizen_name: string;
+  citizen_contact?: string | null;
+  assigned_officer?: string | null;
+  resolution_notes?: string | null;
+  resolution_photo_url?: string | null;
+  internal_notes?: string | null;
+  upvotes: number;
+  ai_confidence?: number | null;
+  ai_summary?: string | null;
+  created_at: string;
+  updated_at: string;
+  timeline: TimelineEntry[];
+}
+
+export interface AIAnalyzeResult {
+  detected_issue: string;
+  category: ComplaintCategory;
+  short_title: string;
+  detailed_description: string;
+  severity: SeverityLabel;
+  urgency_score: number;
+  recommended_department: string;
+  suggested_action: string;
+  safety_concerns: string[];
+  confidence_score: number;
+  additional_information_required: string[];
+  language: SupportedLanguage;
+  analysis_source: "gemini_vision" | "demo_fallback";
+  is_demo_output: boolean;
+  ai_initial_severity: SeverityLabel;
+  ai_initial_urgency_score: number;
+  applied_urgency_rules: string[];
+  urgency_assessment_basis: string;
+  fallback_reason?: string | null;
+}
+
+export interface DuplicateCandidate {
+  id: number;
+  reference_id: string;
+  title: string;
+  category: string;
+  status: string;
+  address: string;
+  distance_meters: number;
+  similarity_score: number;
+  text_similarity: number;
+  image_similarity: number;
+  hours_since_submitted: number;
+  upvotes: number;
+}
+
+export interface DuplicateCheckResult {
+  has_potential_duplicates: boolean;
+  possible_duplicate_ids: string[];
+  highest_similarity_score: number;
+  closest_distance_meters?: number | null;
+  duplicate_warning?: string | null;
+  candidates: DuplicateCandidate[];
+}
+
+export interface AIChatResponse {
+  reply: string;
+  suggested_rewrite?: string | null;
+  missing_information: string[];
+  detected_reference_id?: string | null;
+  analysis_source: "gemini_chat" | "demo_fallback";
+  is_demo_output: boolean;
+}
+
+export interface NotificationItem {
+  id: number;
+  complaint_reference?: string | null;
+  title: string;
+  message: string;
+  type: string;
+  is_read: boolean;
+  created_at: string;
+}
+
+export interface AnalyticsSummary {
+  total_complaints: number;
+  open_complaints: number;
+  resolved_complaints: number;
+  critical_complaints: number;
+  resolution_rate_percent: number;
+  avg_resolution_hours: number;
+  by_category: { category: string; count: number }[];
+  by_status: { status: string; count: number }[];
+  by_ward: { ward: string; count: number; open_count: number }[];
+}
