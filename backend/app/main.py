@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, ensure_sqlite_schema
 from app.routers import ai, analytics, auth, complaints, dashboards, departments, health, notifications
 from app.services.seed_service import seed_demo_data
 
@@ -12,6 +12,7 @@ settings = get_settings()
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
+    ensure_sqlite_schema(engine)
     if settings.DEMO_MODE:
         db = SessionLocal()
         try:

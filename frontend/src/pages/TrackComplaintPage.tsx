@@ -1,17 +1,32 @@
 import React, { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Building2, Calendar, CheckCircle2, Clock, Image as ImageIcon, MapPin, Search, UserCheck } from "lucide-react";
+import {
+  AlertTriangle,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Image as ImageIcon,
+  MapPin,
+  RotateCcw,
+  Search,
+  UserCheck,
+} from "lucide-react";
 import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatCategory, formatDateTime, formatStatus } from "@/lib/utils";
 import type { Complaint } from "@/types/complaint";
 import { Card, CardHeader } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
-import { StatusBadge, UrgencyBadge } from "@/components/ui/Badge";
+import { Modal } from "@/components/ui/Modal";
+import { Textarea } from "@/components/ui/Input";
+import { StatusBadge, UrgencyBadge, VerificationBadge } from "@/components/ui/Badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/StateFeedback";
 
-const SAMPLE_REFS = ["CIV-2026-1001", "CIV-2026-1003", "CIV-2026-1004"];
+const SAMPLE_REFS = ["CIV-2026-1001", "CIV-2026-1003", "CIV-2026-1004", "CIV-2026-1008"];
 
 export function TrackComplaintPage() {
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRef = searchParams.get("ref") || "CIV-2026-1001";
 
@@ -20,10 +35,16 @@ export function TrackComplaintPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const [reopenOpen, setReopenOpen] = useState(false);
+  const [reopenReason, setReopenReason] = useState("");
+  const [actionMsg, setActionMsg] = useState<string | null>(null);
+  const [submittingAction, setSubmittingAction] = useState(false);
+
   const fetchComplaint = async (ref: string) => {
     if (!ref.trim()) return;
     setLoading(true);
     setError(null);
+    setActionMsg(null);
     try {
       const data = await api.trackComplaint(ref.trim());
       setComplaint(data);
@@ -48,6 +69,54 @@ export function TrackComplaintPage() {
     setSearchParams({ ref: refInput.trim().toUpperCase() });
   };
 
+  const handleReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complaint || reopenReason.trim().length < 5) return;
+    setSubmittingAction(true);
+    setError(null);
+    try {
+      const updated = await api.reopenComplaint(complaint.id, reopenReason.trim());
+      setComplaint(updated);
+      setReopenOpen(false);
+      setReopenReason("");
+      setActionMsg("Complaint reopened and routed back to the municipal team.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reopen complaint");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const handleConfirmResolution = async () => {
+    if (!complaint) return;
+    setSubmittingAction(true);
+    setError(null);
+    try {
+      const updated = await api.verifyResolution(complaint.id, {
+        verification_state: "citizen_confirmed",
+        comment: "Citizen confirmed issue resolution on site.",
+      });
+      setComplaint(updated);
+      setActionMsg("Thank you! Resolution confirmed.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to confirm resolution");
+    } finally {
+      setSubmittingAction(false);
+    }
+  };
+
+  const canReopen =
+    Boolean(user) &&
+    Boolean(complaint) &&
+    (complaint?.status === "resolved" || complaint?.status === "rejected") &&
+    (user?.role === "admin" || user?.id === complaint?.citizen_id);
+
+  const canConfirm =
+    Boolean(user) &&
+    complaint?.status === "resolved" &&
+    complaint.resolution_verification_status === "pending_verification" &&
+    user?.id === complaint.citizen_id;
+
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <div>
@@ -55,7 +124,7 @@ export function TrackComplaintPage() {
           Track Complaint Status
         </h1>
         <p className="mt-1 text-sm text-slate-500">
-          Enter a complaint reference ID to view real-time municipal progress, officer updates, and resolution proof.
+          Enter a complaint reference ID to view real-time municipal progress, officer comments, and resolution evidence.
         </p>
       </div>
 
@@ -89,6 +158,12 @@ export function TrackComplaintPage() {
         </div>
       </div>
 
+      {actionMsg && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+          {actionMsg}
+        </div>
+      )}
+
       {loading ? (
         <LoadingState label="Looking up grievance record..." />
       ) : error ? (
@@ -104,7 +179,7 @@ export function TrackComplaintPage() {
             title={complaint.title}
             subtitle={`Complaint ID: ${complaint.complaint_number}`}
             action={
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={complaint.status} />
                 <UrgencyBadge urgency={complaint.severity} />
               </div>
@@ -144,19 +219,67 @@ export function TrackComplaintPage() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600">
-              <span className="inline-flex items-center gap-1.5">
-                <UserCheck className="h-4 w-4 text-civic-navy" />
-                Assigned Officer:{" "}
-                <strong className="text-slate-900">
-                  {complaint.officer_name || "Pending Assignment"}
-                </strong>
-              </span>
-              <span>•</span>
-              <span>
-                Last Updated: <strong>{formatDateTime(complaint.updated_at)}</strong>
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5">
+                  <UserCheck className="h-4 w-4 text-civic-navy" />
+                  Assigned Officer:{" "}
+                  <strong className="text-slate-900">
+                    {complaint.officer_name || "Pending Assignment"}
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  Last Updated: <strong>{formatDateTime(complaint.updated_at)}</strong>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {canConfirm && (
+                  <Button
+                    type="button"
+                    variant="success"
+                    size="sm"
+                    disabled={submittingAction}
+                    onClick={handleConfirmResolution}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Confirm Resolution
+                  </Button>
+                )}
+                {canReopen && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setReopenOpen(true)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Reopen Complaint
+                  </Button>
+                )}
+              </div>
             </div>
+
+            {complaint.rejection_reason && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs text-rose-900">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <AlertTriangle className="h-4 w-4 text-rose-600" />
+                  Rejection Reason
+                </div>
+                <p className="mt-1">{complaint.rejection_reason}</p>
+              </div>
+            )}
+
+            {complaint.reopen_reason && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">
+                <div className="font-semibold flex items-center gap-1.5">
+                  <RotateCcw className="h-4 w-4 text-amber-700" />
+                  Reopen Reason
+                </div>
+                <p className="mt-1">{complaint.reopen_reason}</p>
+              </div>
+            )}
 
             {/* Evidence & Resolution Photos */}
             {(complaint.image_url || complaint.evidence.length > 0) && (
@@ -175,28 +298,31 @@ export function TrackComplaintPage() {
                   </div>
                 )}
                 {complaint.evidence.map((ev) => (
-                  <div key={ev.id} className="rounded-xl border border-emerald-200 p-3 bg-emerald-50/40">
-                    <div className="text-xs font-semibold text-civic-green mb-2 flex items-center gap-1.5">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Officer Submitted Evidence
+                  <div key={ev.id} className="rounded-xl border border-emerald-200 p-3 bg-emerald-50/40 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-civic-green flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Evidence Submitted by Officer
+                      </span>
+                      <VerificationBadge state={ev.verification_state} />
                     </div>
                     <img
                       src={ev.image_url}
-                      alt={ev.description || "Resolution evidence"}
+                      alt={ev.description || "Officer submitted evidence"}
                       className="h-48 w-full rounded-lg object-cover border border-emerald-200"
                     />
                     {ev.description && (
-                      <p className="mt-2 text-xs text-slate-600">{ev.description}</p>
+                      <p className="text-xs text-slate-600">{ev.description}</p>
                     )}
                   </div>
                 ))}
               </div>
             )}
 
-            {/* Status Timeline */}
+            {/* Chronological Status Timeline */}
             <div>
               <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-4">
-                Status Timeline &amp; Officer Updates
+                Chronological Status Timeline &amp; Officer Updates
               </h4>
               <ol className="relative border-l border-slate-200 ml-2.5 space-y-5">
                 {complaint.updates.map((step) => (
@@ -223,6 +349,33 @@ export function TrackComplaintPage() {
           </div>
         </Card>
       )}
+
+      {/* Citizen Reopen Modal */}
+      <Modal
+        open={reopenOpen}
+        onClose={() => setReopenOpen(false)}
+        title={`Reopen ${complaint?.complaint_number || "Complaint"}`}
+        subtitle="Provide a clear reason why this grievance needs further municipal attention."
+      >
+        <form onSubmit={handleReopen} className="space-y-4">
+          <Textarea
+            label="Reason for Reopening (min 5 characters) *"
+            required
+            rows={3}
+            value={reopenReason}
+            onChange={(e) => setReopenReason(e.target.value)}
+            placeholder="e.g., Issue persists or repair washed out after rain..."
+          />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setReopenOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={submittingAction || reopenReason.trim().length < 5}>
+              {submittingAction ? "Reopening..." : "Submit Reopen Request"}
+            </Button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

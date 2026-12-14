@@ -1,6 +1,6 @@
 import React from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
-import { AuthProvider } from "@/lib/auth";
+import { AuthProvider, useAuth, UserRole } from "@/lib/auth";
 import { I18nProvider } from "@/lib/i18n";
 import { AppShell } from "@/components/layout/AppShell";
 import { LandingPage } from "@/pages/LandingPage";
@@ -17,6 +17,19 @@ import { AdminAnalyticsPage } from "@/pages/AdminAnalyticsPage";
 
 function WithShell({ children }: { children: React.ReactNode }) {
   return <AppShell>{children}</AppShell>;
+}
+
+function RequireRole({
+  allowed,
+  children,
+}: {
+  allowed: UserRole[];
+  children: React.ReactNode;
+}) {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  if (!allowed.includes(user.role)) return <Navigate to="/dashboard" replace />;
+  return <>{children}</>;
 }
 
 export default function App() {
@@ -38,8 +51,22 @@ export default function App() {
             <Route path="/my-complaints" element={<WithShell><MyComplaintsPage /></WithShell>} />
             <Route path="/history" element={<Navigate to="/my-complaints" replace />} />
             <Route path="/map" element={<WithShell><MapViewPage /></WithShell>} />
-            <Route path="/officer" element={<WithShell><OfficerDashboardPage /></WithShell>} />
-            <Route path="/analytics" element={<WithShell><AdminAnalyticsPage /></WithShell>} />
+            <Route
+              path="/officer"
+              element={
+                <RequireRole allowed={["officer", "admin"]}>
+                  <WithShell><OfficerDashboardPage /></WithShell>
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/analytics"
+              element={
+                <RequireRole allowed={["admin"]}>
+                  <WithShell><AdminAnalyticsPage /></WithShell>
+                </RequireRole>
+              }
+            />
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

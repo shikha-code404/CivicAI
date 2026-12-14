@@ -15,10 +15,18 @@ export type SupportedLanguage = "en" | "hi" | "mr";
 
 export type ComplaintStatus =
   | "submitted"
-  | "acknowledged"
+  | "under_review"
+  | "assigned"
   | "in_progress"
   | "resolved"
-  | "rejected";
+  | "rejected"
+  | "reopened";
+
+export type VerificationState =
+  | "officer_submitted"
+  | "citizen_confirmed"
+  | "disputed"
+  | "admin_verified";
 
 export interface ComplaintUpdateEntry {
   id: string;
@@ -36,6 +44,7 @@ export interface ResolutionEvidenceEntry {
   complaint_id: string;
   image_url: string;
   description: string;
+  verification_state: string;
   uploaded_by?: string | null;
   created_at: string;
 }
@@ -70,6 +79,13 @@ export interface Complaint {
   assigned_officer?: string | null;
   officer_name?: string | null;
   ai_analysis?: Record<string, unknown> | null;
+  internal_notes?: string | null;
+  rejection_reason?: string | null;
+  reopen_reason?: string | null;
+  resolution_verification_status: string;
+  sla_due_at?: string | null;
+  resolved_at?: string | null;
+  is_overdue: boolean;
   upvotes: number;
   created_at: string;
   updated_at: string;
@@ -189,4 +205,46 @@ export interface AnalyticsSummary {
     open: number;
     resolution_rate_percent: number;
   }[];
+}
+
+export interface DepartmentItem {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface OfficerProfileItem {
+  id: string;
+  full_name: string;
+  email: string;
+  role: "citizen" | "officer" | "admin";
+  department_id?: string | null;
+}
+
+export interface OfficerWorkloadItem {
+  officer_id: string;
+  full_name: string;
+  email: string;
+  department_id?: string | null;
+  assigned_count: number;
+  open_count: number;
+  overdue_count: number;
+  resolved_count: number;
+}
+
+export interface OfficerDashboardData {
+  assigned_complaints: number;
+  pending_complaints: number;
+  high_priority_complaints: number;
+  overdue_complaints: number;
+  queue: Complaint[];
+}
+
+export interface AdminDashboardData {
+  analytics: AnalyticsSummary;
+  recent_complaints: Complaint[];
+  overdue_complaints: Complaint[];
+  departments: DepartmentItem[];
+  officers: OfficerProfileItem[];
+  officer_workload: OfficerWorkloadItem[];
 }

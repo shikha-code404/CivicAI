@@ -76,7 +76,11 @@ def find_duplicate_candidates(
 ) -> DuplicateCheckResponse:
     active_complaints = (
         db.query(Complaint)
-        .filter(Complaint.status.in_(["submitted", "acknowledged", "in_progress"]))
+        .filter(
+            Complaint.status.in_(
+                ["submitted", "under_review", "assigned", "in_progress", "reopened"]
+            )
+        )
         .all()
     )
 

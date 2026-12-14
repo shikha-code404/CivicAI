@@ -33,6 +33,7 @@ class Profile(Base):
     phone = Column(String(40), nullable=True)
     role = Column(String(20), nullable=False, default="citizen")  # citizen | officer | admin
     preferred_language = Column(String(10), nullable=False, default="en")
+    department_id = Column(String(36), ForeignKey("departments.id", ondelete="SET NULL"), nullable=True)
     password_hash = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
@@ -64,6 +65,12 @@ class Complaint(Base):
     assigned_department = Column(String(36), ForeignKey("departments.id", ondelete="SET NULL"), nullable=True)
     assigned_officer = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL"), index=True, nullable=True)
     ai_analysis = Column(JSON, nullable=True)
+    internal_notes = Column(Text, nullable=True)
+    rejection_reason = Column(Text, nullable=True)
+    reopen_reason = Column(Text, nullable=True)
+    resolution_verification_status = Column(String(32), nullable=False, default="unverified")
+    sla_due_at = Column(DateTime(timezone=True), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
     ward = Column(String(100), nullable=False, default="Ward 1")
     upvotes = Column(Integer, nullable=False, default=1)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
@@ -140,6 +147,7 @@ class ResolutionEvidence(Base):
     complaint_id = Column(String(36), ForeignKey("complaints.id", ondelete="CASCADE"), nullable=False)
     image_url = Column(Text, nullable=False)
     description = Column(Text, nullable=False, default="")
+    verification_state = Column(String(32), nullable=False, default="officer_submitted")
     uploaded_by = Column(String(36), ForeignKey("profiles.id", ondelete="SET NULL"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 

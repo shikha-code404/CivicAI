@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.security import get_current_user, require_roles
 from app.models.complaint import Complaint, Department, Notification, Profile
-from app.routers.complaints import serialize_complaint
+from app.routers.complaints import OPEN_STATUSES, _compute_is_overdue, serialize_complaint
 from app.schemas.complaint import (
     AdminDashboardOut,
     AnalyticsSummary,
@@ -14,6 +14,7 @@ from app.schemas.complaint import (
     DepartmentOut,
     DepartmentPerf,
     OfficerDashboardOut,
+    OfficerWorkloadOut,
     ProfileOut,
     StatusCount,
     WardCount,
@@ -42,17 +43,18 @@ def compute_analytics(db: Session) -> AnalyticsSummary:
         )
 
     resolved = [c for c in complaints if c.status == "resolved"]
-    open_items = [c for c in complaints if c.status in {"submitted", "acknowledged", "in_progress"}]
+    open_items = [c for c in complaints if c.status in OPEN_STATUSES]
     critical = [
-        c for c in complaints if c.severity in {"High", "Critical"} and c.status != "resolved"
+        c for c in complaints if c.severity in {"High", "Critical"} and c.status in OPEN_STATUSES
     ]
 
     resolution_hours = []
     for c in resolved:
-        if c.updated_at and c.created_at:
-            diff = (c.updated_at - c.created_at).total_seconds() / 3600.0
-            resolution_hours.append(max(1.0, diff))
-    avg_hours = round(sum(resolution_hours) / len(resolution_hours), 1) if resolution_hours else 18.0
+        end_dt = c.resolved_at or c.updated_at
+        if end_dt and c.created_at:
+            diff = (end_dt - c.created_at).total_seconds() / 3600.0
+            resolution_hours.append(max(0.5, diff))
+    avg_hours = round(sum(resolution_hours) / len(resolution_hours), 1) if resolution_hours else 0.0
 
     cat_counts = Counter(c.category for c in complaints)
     status_counts = Counter(c.status for c in complaints)
@@ -62,7 +64,7 @@ def compute_analytics(db: Session) -> AnalyticsSummary:
 
     for c in complaints:
         ward_map[c.ward]["total"] += 1
-        if c.status != "resolved":
+        if c.status in OPEN_STATUSES:
             ward_map[c.ward]["open"] += 1
 
         d_name = departments.get(c.assigned_department, "General Municipal Services")
@@ -70,7 +72,7 @@ def compute_analytics(db: Session) -> AnalyticsSummary:
         dept_map[d_name]["total"] += 1
         if c.status == "resolved":
             dept_map[d_name]["resolved"] += 1
-        else:
+        elif c.status in OPEN_STATUSES:
             dept_map[d_name]["open"] += 1
 
     return AnalyticsSummary(
@@ -111,7 +113,7 @@ def citizen_dashboard(
         .order_by(Complaint.created_at.desc())
         .all()
     )
-    pending = sum(1 for c in own_complaints if c.status in {"submitted", "acknowledged", "in_progress"})
+    pending = sum(1 for c in own_complaints if c.status in OPEN_STATUSES)
     resolved = sum(1 for c in own_complaints if c.status == "resolved")
     unread = (
         db.query(Notification)
@@ -123,7 +125,7 @@ def citizen_dashboard(
         total_complaints=len(own_complaints),
         pending_complaints=pending,
         resolved_complaints=resolved,
-        recent_complaints=[serialize_complaint(c) for c in own_complaints[:5]],
+        recent_complaints=[serialize_complaint(c, viewer=current_user) for c in own_complaints[:5]],
         unread_notifications=unread,
     )
 
@@ -138,41 +140,54 @@ def officer_dashboard(
         query = query.filter(Complaint.assigned_officer == current_user.id)
 
     queue = query.order_by(Complaint.created_at.desc()).all()
-    now = datetime.now(timezone.utc)
 
-    pending = sum(1 for c in queue if c.status in {"submitted", "acknowledged", "in_progress"})
+    pending = sum(1 for c in queue if c.status in OPEN_STATUSES)
     high_priority = sum(
-        1 for c in queue if c.severity in {"High", "Critical"} and c.status != "resolved"
+        1 for c in queue if c.severity in {"High", "Critical"} and c.status in OPEN_STATUSES
     )
-    overdue = 0
-    for c in queue:
-        if c.status not in {"resolved", "rejected"}:
-            created = c.created_at if c.created_at.tzinfo else c.created_at.replace(tzinfo=timezone.utc)
-            if (now - created).total_seconds() / 3600.0 > 48:
-                overdue += 1
+    overdue = sum(1 for c in queue if _compute_is_overdue(c))
 
     return OfficerDashboardOut(
         assigned_complaints=len(queue),
         pending_complaints=pending,
         high_priority_complaints=high_priority,
         overdue_complaints=overdue,
-        queue=[serialize_complaint(c) for c in queue],
+        queue=[serialize_complaint(c, viewer=current_user) for c in queue],
     )
 
 
 @router.get("/admin", response_model=AdminDashboardOut)
 def admin_dashboard(
     db: Session = Depends(get_db),
-    _: Profile = Depends(require_roles(["admin"])),
+    current_user: Profile = Depends(require_roles(["admin"])),
 ):
     analytics = compute_analytics(db)
-    recent = db.query(Complaint).order_by(Complaint.created_at.desc()).limit(10).all()
+    all_complaints = db.query(Complaint).order_by(Complaint.created_at.desc()).all()
+    overdue_items = [c for c in all_complaints if _compute_is_overdue(c)]
     depts = db.query(Department).order_by(Department.name.asc()).all()
     officers = db.query(Profile).filter(Profile.role == "officer").order_by(Profile.full_name.asc()).all()
 
+    workload: list[OfficerWorkloadOut] = []
+    for off in officers:
+        assigned = [c for c in all_complaints if c.assigned_officer == off.id]
+        workload.append(
+            OfficerWorkloadOut(
+                officer_id=off.id,
+                full_name=off.full_name,
+                email=off.email,
+                department_id=off.department_id,
+                assigned_count=len(assigned),
+                open_count=sum(1 for c in assigned if c.status in OPEN_STATUSES),
+                overdue_count=sum(1 for c in assigned if _compute_is_overdue(c)),
+                resolved_count=sum(1 for c in assigned if c.status == "resolved"),
+            )
+        )
+
     return AdminDashboardOut(
         analytics=analytics,
-        recent_complaints=[serialize_complaint(c) for c in recent],
+        recent_complaints=[serialize_complaint(c, viewer=current_user) for c in all_complaints[:25]],
+        overdue_complaints=[serialize_complaint(c, viewer=current_user) for c in overdue_items],
         departments=[DepartmentOut.model_validate(d) for d in depts],
         officers=[ProfileOut.model_validate(o) for o in officers],
+        officer_workload=workload,
     )

@@ -1,4 +1,5 @@
 import type {
+  AdminDashboardData,
   AIAnalyzeResult,
   AIChatResponse,
   AnalyticsSummary,
@@ -8,6 +9,7 @@ import type {
   DuplicateCheckResult,
   NearbyComplaintsResponse,
   NotificationItem,
+  OfficerDashboardData,
   SeverityLabel,
   SupportedLanguage,
 } from "@/types/complaint";
@@ -168,12 +170,60 @@ export const api = {
       comment: string;
       assigned_officer?: string;
       assigned_department?: string;
+      internal_notes?: string;
+      evidence_image_url?: string;
+      evidence_description?: string;
+      evidence_not_applicable_reason?: string;
     }
   ) =>
     request<Complaint>(`/complaints/${complaintId}/status`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+
+  assignComplaint: (
+    complaintId: string,
+    payload: {
+      assigned_department?: string;
+      assigned_officer?: string;
+      comment?: string;
+    }
+  ) =>
+    request<Complaint>(`/complaints/${complaintId}/assign`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+
+  uploadEvidence: (
+    complaintId: string,
+    payload: { image_url: string; description?: string }
+  ) =>
+    request<Complaint>(`/complaints/${complaintId}/evidence`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  reopenComplaint: (complaintId: string, reason: string) =>
+    request<Complaint>(`/complaints/${complaintId}/reopen`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  verifyResolution: (
+    complaintId: string,
+    payload: {
+      verification_state: "citizen_confirmed" | "disputed" | "admin_verified";
+      comment?: string;
+    }
+  ) =>
+    request<Complaint>(`/complaints/${complaintId}/verify-resolution`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getOfficerDashboard: () => request<OfficerDashboardData>("/dashboard/officer"),
+
+  getAdminDashboard: () => request<AdminDashboardData>("/dashboard/admin"),
 
   upvoteComplaint: (complaintId: string) =>
     request<Complaint>(`/complaints/${complaintId}/upvote`, {

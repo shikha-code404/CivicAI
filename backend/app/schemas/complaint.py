@@ -20,10 +20,19 @@ UserRole = Literal["citizen", "officer", "admin"]
 
 ComplaintStatus = Literal[
     "submitted",
-    "acknowledged",
+    "under_review",
+    "assigned",
     "in_progress",
     "resolved",
     "rejected",
+    "reopened",
+]
+
+VerificationState = Literal[
+    "officer_submitted",
+    "citizen_confirmed",
+    "disputed",
+    "admin_verified",
 ]
 
 
@@ -35,6 +44,7 @@ class ProfileOut(BaseModel):
     phone: Optional[str] = None
     role: UserRole
     preferred_language: SupportedLanguage = "en"
+    department_id: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -98,10 +108,25 @@ class ResolutionEvidenceOut(BaseModel):
     complaint_id: str
     image_url: str
     description: str
+    verification_state: str = "officer_submitted"
     uploaded_by: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class ResolutionEvidenceCreate(BaseModel):
+    image_url: str = Field(..., min_length=10)
+    description: str = Field(default="", max_length=500)
+
+
+class ComplaintReopenRequest(BaseModel):
+    reason: str = Field(..., min_length=5, max_length=1000)
+
+
+class ResolutionVerifyRequest(BaseModel):
+    verification_state: Literal["citizen_confirmed", "disputed", "admin_verified"]
+    comment: Optional[str] = Field(default=None, max_length=500)
 
 
 class DuplicatePairOut(BaseModel):
@@ -133,9 +158,13 @@ class ComplaintCreate(BaseModel):
 
 class ComplaintStatusUpdate(BaseModel):
     status: ComplaintStatus
-    comment: str = Field(..., min_length=3, max_length=500)
+    comment: str = Field(..., min_length=3, max_length=1000)
     assigned_officer: Optional[str] = None
     assigned_department: Optional[str] = None
+    internal_notes: Optional[str] = Field(default=None, max_length=2000)
+    evidence_image_url: Optional[str] = None
+    evidence_description: Optional[str] = Field(default=None, max_length=500)
+    evidence_not_applicable_reason: Optional[str] = Field(default=None, max_length=300)
 
 
 class ComplaintAssignRequest(BaseModel):
@@ -165,6 +194,13 @@ class ComplaintOut(BaseModel):
     assigned_officer: Optional[str] = None
     officer_name: Optional[str] = None
     ai_analysis: Optional[Dict[str, Any]] = None
+    internal_notes: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    reopen_reason: Optional[str] = None
+    resolution_verification_status: str = "unverified"
+    sla_due_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
+    is_overdue: bool = False
     upvotes: int
     created_at: datetime
     updated_at: datetime
@@ -357,8 +393,21 @@ class OfficerDashboardOut(BaseModel):
     queue: List[ComplaintOut]
 
 
+class OfficerWorkloadOut(BaseModel):
+    officer_id: str
+    full_name: str
+    email: str
+    department_id: Optional[str] = None
+    assigned_count: int
+    open_count: int
+    overdue_count: int
+    resolved_count: int
+
+
 class AdminDashboardOut(BaseModel):
     analytics: AnalyticsSummary
     recent_complaints: List[ComplaintOut]
+    overdue_complaints: List[ComplaintOut] = []
     departments: List[DepartmentOut]
     officers: List[ProfileOut]
+    officer_workload: List[OfficerWorkloadOut] = []

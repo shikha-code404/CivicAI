@@ -144,10 +144,12 @@ export function MapViewPage() {
           >
             <option value="all">All Statuses</option>
             <option value="submitted">Submitted</option>
-            <option value="acknowledged">Acknowledged</option>
+            <option value="under_review">Under Review</option>
+            <option value="assigned">Assigned</option>
             <option value="in_progress">In Progress</option>
             <option value="resolved">Resolved</option>
             <option value="rejected">Rejected</option>
+            <option value="reopened">Reopened</option>
           </select>
 
           <select

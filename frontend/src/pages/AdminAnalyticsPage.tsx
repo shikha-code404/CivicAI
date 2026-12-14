@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, FileText } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, FileText, UserCog, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatCategory } from "@/lib/utils";
-import type { AnalyticsSummary, Complaint } from "@/types/complaint";
+import type { AdminDashboardData, AnalyticsSummary, Complaint } from "@/types/complaint";
 import { Card, CardHeader } from "@/components/ui/Card";
+import { Button } from "@/components/ui/Button";
+import { StatusBadge, UrgencyBadge } from "@/components/ui/Badge";
 import { ErrorState, LoadingState } from "@/components/ui/StateFeedback";
 
 const WEEKLY_DEMO_TREND = [
@@ -27,8 +29,11 @@ const MONTHLY_DEMO_TREND = [
 
 export function AdminAnalyticsPage() {
   const [data, setData] = useState<AnalyticsSummary | null>(null);
+  const [adminDash, setAdminDash] = useState<AdminDashboardData | null>(null);
   const [complaints, setComplaints] = useState<Complaint[]>([]);
   const [trendMode, setTrendMode] = useState<"weekly" | "monthly">("weekly");
+  const [assigningId, setAssigningId] = useState<string | null>(null);
+  const [assignNotice, setAssignNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,9 +41,14 @@ export function AdminAnalyticsPage() {
     setLoading(true);
     setError(null);
     try {
-      const [summary, list] = await Promise.all([api.getAnalytics(), api.listComplaints()]);
+      const [summary, list, dash] = await Promise.all([
+        api.getAnalytics(),
+        api.listComplaints(),
+        api.getAdminDashboard(),
+      ]);
       setData(summary);
       setComplaints(list);
+      setAdminDash(dash);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load analytics");
     } finally {
@@ -49,6 +59,28 @@ export function AdminAnalyticsPage() {
   useEffect(() => {
     loadAnalytics();
   }, []);
+
+  const handleAssign = async (
+    complaintId: string,
+    assignedDepartment?: string,
+    assignedOfficer?: string
+  ) => {
+    setAssigningId(complaintId);
+    setAssignNotice(null);
+    try {
+      const updated = await api.assignComplaint(complaintId, {
+        assigned_department: assignedDepartment || undefined,
+        assigned_officer: assignedOfficer || undefined,
+        comment: "Assigned/reassigned by municipal administrator.",
+      });
+      setAssignNotice(`Updated assignment for ${updated.complaint_number}.`);
+      await loadAnalytics();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to assign complaint");
+    } finally {
+      setAssigningId(null);
+    }
+  };
 
   const departmentStats = useMemo(() => {
     const map = new Map<string, { total: number; resolved: number; open: number }>();
@@ -277,6 +309,159 @@ export function AdminAnalyticsPage() {
           </div>
         </Card>
       </div>
+      {/* Admin Operations: Assignment, Overdue Cases & Officer Workload */}
+      {adminDash && (
+        <div className="space-y-6">
+          {assignNotice && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs text-emerald-800">
+              {assignNotice}
+            </div>
+          )}
+
+          <Card>
+            <CardHeader
+              title={`Complaint Assignment & Triage (${complaints.length})`}
+              subtitle="Assign departments, dispatch officers, or reassign unresolved grievances"
+              action={<UserCog className="h-4 w-4 text-civic-navy" />}
+            />
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs sm:text-sm">
+                <thead className="border-b border-civic-border bg-civic-surface text-xs font-semibold text-slate-500">
+                  <tr>
+                    <th className="px-4 py-3">ID</th>
+                    <th className="px-4 py-3">Issue</th>
+                    <th className="px-4 py-3">Status</th>
+                    <th className="px-4 py-3">Priority</th>
+                    <th className="px-4 py-3">Department</th>
+                    <th className="px-4 py-3">Assigned Officer</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {complaints.map((c) => (
+                    <tr key={c.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-civic-navy whitespace-nowrap">
+                        {c.complaint_number}
+                        {c.is_overdue && (
+                          <span className="ml-1.5 rounded-full bg-rose-100 px-1.5 py-0.5 text-[10px] text-rose-700">
+                            Overdue
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-medium text-slate-900 max-w-[220px] truncate">
+                        {c.title}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={c.status} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <UrgencyBadge urgency={c.severity} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          aria-label={`Assign department for ${c.complaint_number}`}
+                          value={c.assigned_department || ""}
+                          disabled={assigningId === c.id}
+                          onChange={(e) =>
+                            handleAssign(c.id, e.target.value, c.assigned_officer || undefined)
+                          }
+                          className="rounded-lg border border-civic-border bg-white px-2 py-1 text-xs focus:border-civic-navy focus:outline-none"
+                        >
+                          <option value="">Unassigned</option>
+                          {adminDash.departments.map((d) => (
+                            <option key={d.id} value={d.id}>
+                              {d.name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="px-4 py-3">
+                        <select
+                          aria-label={`Assign officer for ${c.complaint_number}`}
+                          value={c.assigned_officer || ""}
+                          disabled={assigningId === c.id}
+                          onChange={(e) =>
+                            handleAssign(c.id, c.assigned_department || undefined, e.target.value)
+                          }
+                          className="rounded-lg border border-civic-border bg-white px-2 py-1 text-xs focus:border-civic-navy focus:outline-none"
+                        >
+                          <option value="">Unassigned</option>
+                          {adminDash.officers.map((off) => (
+                            <option key={off.id} value={off.id}>
+                              {off.full_name}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card>
+              <CardHeader
+                title={`Overdue SLA Cases (${adminDash.overdue_complaints.length})`}
+                subtitle="Unresolved complaints exceeding SLA threshold"
+                action={<AlertTriangle className="h-4 w-4 text-rose-600" />}
+              />
+              <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                {adminDash.overdue_complaints.length === 0 ? (
+                  <p className="p-5 text-xs text-slate-500">No overdue complaints.</p>
+                ) : (
+                  adminDash.overdue_complaints.map((c) => (
+                    <div key={c.id} className="px-5 py-3 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <span className="font-mono font-semibold text-civic-navy">
+                          {c.complaint_number}
+                        </span>{" "}
+                        <span className="font-medium text-slate-800">{c.title}</span>
+                        <div className="text-slate-500 mt-0.5">
+                          {c.department_name} • {c.officer_name || "Unassigned"}
+                        </div>
+                      </div>
+                      <UrgencyBadge urgency={c.severity} />
+                    </div>
+                  ))
+                )}
+              </div>
+            </Card>
+
+            <Card>
+              <CardHeader
+                title="Officer Workload"
+                subtitle="Active backlog and resolved throughput per municipal officer"
+                action={<Users className="h-4 w-4 text-civic-navy" />}
+              />
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-civic-border bg-civic-surface text-xs font-semibold text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Officer</th>
+                      <th className="px-4 py-3">Assigned</th>
+                      <th className="px-4 py-3">Open</th>
+                      <th className="px-4 py-3">Overdue</th>
+                      <th className="px-4 py-3">Resolved</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {adminDash.officer_workload.map((w) => (
+                      <tr key={w.officer_id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-medium text-slate-900">{w.full_name}</td>
+                        <td className="px-4 py-3 text-slate-700">{w.assigned_count}</td>
+                        <td className="px-4 py-3 text-amber-700 font-medium">{w.open_count}</td>
+                        <td className="px-4 py-3 text-rose-700 font-semibold">{w.overdue_count}</td>
+                        <td className="px-4 py-3 text-civic-green font-medium">{w.resolved_count}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

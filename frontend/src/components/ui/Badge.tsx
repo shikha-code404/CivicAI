@@ -38,12 +38,27 @@ export function Badge({
 export function StatusBadge({ status }: { status: string }) {
   const variantMap: Record<string, Variant> = {
     submitted: "slate",
-    acknowledged: "blue",
+    under_review: "blue",
+    assigned: "navy",
     in_progress: "amber",
     resolved: "green",
     rejected: "red",
+    reopened: "red",
   };
   return <Badge variant={variantMap[status] ?? "default"}>{formatStatus(status)}</Badge>;
+}
+
+export function VerificationBadge({ state }: { state: string }) {
+  const map: Record<string, { label: string; variant: Variant }> = {
+    officer_submitted: { label: "Submitted by Officer • Pending Verification", variant: "amber" },
+    pending_verification: { label: "Pending Citizen/Admin Verification", variant: "amber" },
+    citizen_confirmed: { label: "Verified by Citizen", variant: "green" },
+    admin_verified: { label: "Verified by Admin", variant: "green" },
+    disputed: { label: "Disputed / Reopened", variant: "red" },
+    unverified: { label: "Unverified", variant: "slate" },
+  };
+  const entry = map[state] ?? { label: formatStatus(state), variant: "default" as Variant };
+  return <Badge variant={entry.variant}>{entry.label}</Badge>;
 }
 
 export function UrgencyBadge({ urgency }: { urgency: string }) {
