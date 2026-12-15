@@ -30,10 +30,12 @@ def verify_password(password: str, stored_hash: Optional[str]) -> bool:
 
 def create_access_token(user: Profile, expires_hours: int = 24) -> str:
     settings = get_settings()
-    secret = settings.SUPABASE_JWT_SECRET.strip() or settings.APP_JWT_SECRET
+    secret = settings.APP_JWT_SECRET
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user.id,
+        "iss": "civicai",
+        "aud": "civicai-api",
         "email": user.email,
         "role": user.role,
         "full_name": user.full_name,
@@ -45,21 +47,28 @@ def create_access_token(user: Profile, expires_hours: int = 24) -> str:
 
 def decode_access_token(token: str) -> dict:
     settings = get_settings()
-    secrets_to_try = [s for s in [settings.SUPABASE_JWT_SECRET.strip(), settings.APP_JWT_SECRET] if s]
-    last_err: Optional[Exception] = None
-    for secret in secrets_to_try:
+    issuers = [(settings.APP_JWT_SECRET, "civicai", "civicai-api")]
+    if settings.SUPABASE_JWT_SECRET.strip() and settings.SUPABASE_URL.strip():
+        issuers.append((
+            settings.SUPABASE_JWT_SECRET.strip(),
+            settings.SUPABASE_URL.rstrip("/") + "/auth/v1",
+            "authenticated",
+        ))
+    for secret, issuer, audience in issuers:
         try:
             return jwt.decode(
                 token,
                 secret,
                 algorithms=["HS256"],
-                options={"verify_aud": False},
+                issuer=issuer,
+                audience=audience,
+                options={"require": ["sub", "exp", "iss", "aud"]},
             )
-        except Exception as exc:
-            last_err = exc
+        except jwt.InvalidTokenError:
+            continue
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=f"Invalid or expired authentication token: {last_err}",
+        detail="Invalid or expired authentication token.",
         headers={"WWW-Authenticate": "Bearer"},
     )
 
@@ -84,11 +93,11 @@ def get_current_user(
         )
 
     profile = db.query(Profile).filter(Profile.id == user_id).first()
-    if not profile and payload.get("email"):
+    if not profile and payload.get("iss") != "civicai" and payload.get("email"):
         # Auto-provision profile on first verified Supabase JWT login
         app_meta = payload.get("app_metadata") or {}
         user_meta = payload.get("user_metadata") or {}
-        role = app_meta.get("role") or user_meta.get("role") or "citizen"
+        role = app_meta.get("role") or "citizen"
         if role not in {"citizen", "officer", "admin"}:
             role = "citizen"
         profile = Profile(
@@ -116,10 +125,8 @@ def get_optional_current_user(
 ) -> Optional[Profile]:
     if not credentials or not credentials.credentials:
         return None
-    try:
-        return get_current_user(credentials=credentials, db=db)
-    except HTTPException:
-        return None
+    # A rejected session must never submit under the shared guest identity.
+    return get_current_user(credentials=credentials, db=db)
 
 
 def require_roles(allowed_roles: Iterable[str]):

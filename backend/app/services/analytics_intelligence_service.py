@@ -16,8 +16,11 @@ async def generate_civic_insights(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     category: Optional[str] = None,
+    officer_id: Optional[str] = None,
 ) -> CivicInsightsResponse:
-    summary = compute_analytics(db, date_from=date_from, date_to=date_to, category=category)
+    summary = compute_analytics(
+        db, date_from=date_from, date_to=date_to, category=category, officer_id=officer_id
+    )
 
     if summary.total_complaints < 3:
         return CivicInsightsResponse(
@@ -33,6 +36,8 @@ async def generate_civic_insights(
         )
 
     query = db.query(Complaint)
+    if officer_id is not None:
+        query = query.filter(Complaint.assigned_officer == officer_id)
     dt_from = _parse_iso_dt(date_from, end_of_day=False)
     dt_to = _parse_iso_dt(date_to, end_of_day=True)
     if dt_from:

@@ -10,6 +10,7 @@ from app.schemas.complaint import (
     DuplicateCheckResponse,
     SupportedLanguage,
 )
+from app.services.upload_service import validate_image_url
 from app.services.ai_service import analyze_civic_image
 from app.services.chat_service import run_ai_chat
 from app.services.duplicate_service import find_duplicate_candidates
@@ -29,7 +30,7 @@ async def analyze_image(
     if not content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Uploaded file must be an image.")
 
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
     if not image_bytes:
         raise HTTPException(status_code=400, detail="Uploaded image is empty.")
     if len(image_bytes) > MAX_IMAGE_BYTES:
@@ -49,6 +50,8 @@ async def analyze_image(
 
 @router.post("/check-duplicates", response_model=DuplicateCheckResponse)
 def check_duplicates(payload: DuplicateCheckRequest, db: Session = Depends(get_db)):
+    if payload.image_data_url:
+        validate_image_url(payload.image_data_url)
     return find_duplicate_candidates(
         db=db,
         category=payload.category,
@@ -58,6 +61,7 @@ def check_duplicates(payload: DuplicateCheckRequest, db: Session = Depends(get_d
         description=payload.description,
         image_data_url=payload.image_data_url,
         radius_meters=payload.radius_meters,
+        public=True,
     )
 
 

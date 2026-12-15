@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AlertCircle, ArrowRight, ShieldCheck } from "lucide-react";
-import { getDefaultRouteForRole, useAuth, UserRole } from "@/lib/auth";
+import { DEMO_MODE, getDefaultRouteForRole, useAuth, UserRole } from "@/lib/auth";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -99,7 +99,7 @@ export function LoginPage() {
             </Button>
           </form>
 
-          <div className="border-t border-slate-100 pt-4">
+          {DEMO_MODE && <div className="border-t border-slate-100 pt-4">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 text-center mb-3">
               Quick Demo Role Access
             </div>
@@ -114,7 +114,7 @@ export function LoginPage() {
                 Admin
               </Button>
             </div>
-          </div>
+          </div>}
         </Card>
 
         <p className="text-center text-xs text-slate-500">

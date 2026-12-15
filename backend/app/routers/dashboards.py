@@ -53,8 +53,11 @@ def compute_analytics(
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
     category: Optional[str] = None,
+    officer_id: Optional[str] = None,
 ) -> AnalyticsSummary:
     query = db.query(Complaint)
+    if officer_id is not None:
+        query = query.filter(Complaint.assigned_officer == officer_id)
     dt_from = _parse_iso_dt(date_from, end_of_day=False)
     dt_to = _parse_iso_dt(date_to, end_of_day=True)
     if dt_from:

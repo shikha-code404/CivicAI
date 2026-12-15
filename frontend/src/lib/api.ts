@@ -15,7 +15,11 @@ import type {
   SupportedLanguage,
 } from "@/types/complaint";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1";
+const configuredBase = (import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1").replace(/\/+$/, "");
+// Older local installations used /api before the server introduced versioned routes.
+const API_BASE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/api$/.test(configuredBase)
+  ? configuredBase + "/v1"
+  : configuredBase;
 export const TOKEN_STORAGE_KEY = "civicai_access_token";
 
 class ApiError extends Error {
@@ -122,6 +126,7 @@ export const api = {
     date_to?: string;
     search?: string;
     assigned_to_me?: boolean;
+    mine_only?: boolean;
   }) => {
     const sp = new URLSearchParams();
     if (params?.status && params.status !== "all") sp.set("status", params.status);
@@ -131,6 +136,7 @@ export const api = {
     if (params?.date_from) sp.set("date_from", params.date_from);
     if (params?.date_to) sp.set("date_to", params.date_to);
     if (params?.search) sp.set("search", params.search);
+    if (params?.mine_only) sp.set("mine_only", "true");
     if (params?.assigned_to_me) sp.set("assigned_to_me", "true");
     const qs = sp.toString();
     return request<Complaint[]>(`/complaints${qs ? `?${qs}` : ""}`);

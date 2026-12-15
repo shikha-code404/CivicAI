@@ -32,17 +32,20 @@ LANGUAGE_NAMES: Dict[SupportedLanguage, str] = {
 }
 
 
-def validate_image_bytes(image_bytes: bytes) -> Tuple[int, int]:
+def validate_image_bytes(image_bytes: bytes, mime_type: Optional[str] = None) -> Tuple[int, int]:
     """Verify image integrity using Pillow before sending to Gemini."""
     if not image_bytes:
         raise ValueError("Uploaded image is empty.")
     try:
         with Image.open(io.BytesIO(image_bytes)) as img:
+            expected = {"PNG": "image/png", "JPEG": "image/jpeg", "WEBP": "image/webp"}.get(img.format)
+            if not expected or (mime_type and mime_type != expected) or img.width * img.height > 25_000_000:
+                raise ValueError("Invalid image type or dimensions.")
             img.verify()
         with Image.open(io.BytesIO(image_bytes)) as img:
             return img.size
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
-        raise ValueError(f"Invalid or corrupted image file: {exc}") from exc
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid or corrupted image file. Use JPEG, PNG or WebP up to 25 megapixels.") from exc
 
 
 DEMO_TEMPLATES: Dict[str, Dict[str, object]] = {
@@ -290,7 +293,7 @@ async def analyze_civic_image(
     user_hint: Optional[str] = None,
     language: SupportedLanguage = "en",
 ) -> AIAnalyzeResponse:
-    validate_image_bytes(image_bytes)
+    validate_image_bytes(image_bytes, mime_type)
     settings = get_settings()
 
     if settings.ai_demo_mode:
@@ -305,7 +308,13 @@ async def analyze_civic_image(
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    try:
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    except Exception:
+        return _demo_analyze(
+            filename=filename, user_hint=user_hint, image_bytes=image_bytes,
+            language=language, fallback_reason="Gemini API unavailable.",
+        )
     lang_label = LANGUAGE_NAMES[language]
     categories_list = list(DEPARTMENT_MAP.keys())
 
@@ -413,7 +422,7 @@ async def analyze_civic_image(
             if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
                 last_error = "Gemini API quota exceeded (429)."
                 break  # Do not retry immediately on hard quota exhaustion
-            last_error = f"Gemini API error: {msg}"
+            last_error = "Gemini API unavailable."
 
         if attempt < max_attempts - 1:
             await asyncio.sleep(0.6 * (2**attempt))

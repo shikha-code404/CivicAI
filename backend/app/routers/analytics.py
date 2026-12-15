@@ -27,9 +27,12 @@ def get_analytics(
     date_to: Optional[str] = Query(default=None),
     category: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
-    _: Profile = Depends(require_roles(["admin", "officer"])),
+    viewer: Profile = Depends(require_roles(["admin", "officer"])),
 ):
-    return compute_analytics(db, date_from=date_from, date_to=date_to, category=category)
+    return compute_analytics(
+        db, date_from=date_from, date_to=date_to, category=category,
+        officer_id=viewer.id if viewer.role == "officer" else None,
+    )
 
 
 @router.get("/insights", response_model=CivicInsightsResponse)
@@ -38,9 +41,12 @@ async def get_analytics_insights(
     date_to: Optional[str] = Query(default=None),
     category: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
-    _: Profile = Depends(require_roles(["admin", "officer"])),
+    viewer: Profile = Depends(require_roles(["admin", "officer"])),
 ):
-    return await generate_civic_insights(db, date_from=date_from, date_to=date_to, category=category)
+    return await generate_civic_insights(
+        db, date_from=date_from, date_to=date_to, category=category,
+        officer_id=viewer.id if viewer.role == "officer" else None,
+    )
 
 
 @router.get("/export")
@@ -50,12 +56,14 @@ def export_analytics_csv(
     category: Optional[str] = Query(default=None),
     status_filter: Optional[str] = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
-    _: Profile = Depends(require_roles(["admin", "officer"])),
+    viewer: Profile = Depends(require_roles(["admin", "officer"])),
 ):
     query = db.query(Complaint).options(
         joinedload(Complaint.department_rel),
         joinedload(Complaint.officer),
     )
+    if viewer.role == "officer":
+        query = query.filter(Complaint.assigned_officer == viewer.id)
     dt_from = _parse_iso_dt(date_from, end_of_day=False)
     dt_to = _parse_iso_dt(date_to, end_of_day=True)
     if dt_from:

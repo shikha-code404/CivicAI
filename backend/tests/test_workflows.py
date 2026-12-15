@@ -212,3 +212,70 @@ def test_rejection_requires_reason_and_admin_dashboard_workload(client):
     body = dash.json()
     assert len(body["overdue_complaints"]) >= 1
     assert len(body["officer_workload"]) >= 2
+
+
+def test_public_and_other_officer_views_exclude_private_data(client):
+    citizen = _login(client, "citizen@civicai.demo")
+    admin = _login(client, "admin@civicai.demo")
+    officer = _login(client, "officer@civicai.demo")
+    other = _login(client, "officer2@civicai.demo")
+    another = _login(client, "priya@civicai.demo")
+    point = dict(latitude=18.51015, longitude=73.81212, category="water_leakage")
+    payload = dict(
+        **point, title="Private-test title", description="Private-test description",
+        address="Private-test address", ward="Ward 2 - Private-test ward",
+        image_url=_make_png_data_url(), ai_analysis={"details": "Private-test description"},
+        department_name="Private-test department",
+    )
+    base = "/api/v1/complaints"
+    created = client.post(base, headers=citizen, json=payload)
+    assert created.status_code == 201
+    item = created.json()
+    assert item["department_name"] == "Water Supply & Plumbing"
+    assert "Private-test" not in client.get("/api/v1/departments", headers=admin).text
+    path = f"{base}/{item['id']}"
+    ref = item["complaint_number"]
+    assert client.post(path + "/verify-resolution", headers=citizen,
+                       json={"verification_state": "citizen_confirmed"}).status_code == 400
+    assert client.get(base, params={"mine_only": True}).status_code == 401
+    assert client.get(base, params={"search": "Private-test"}).json() == []
+    nearby = client.get(base + "/nearby", params=point).json()["items"][0]
+    duplicate = client.post("/api/v1/ai/check-duplicates", json=point).json()["candidates"][0]
+    assert nearby["distance_meters"] == duplicate["distance_meters"]
+    assert nearby["distance_meters"] > 0
+    assert "Private-test" not in str([nearby, duplicate])
+    chat = client.post("/api/v1/ai/chat", json={"message": ref, "language": "en"})
+    assert chat.status_code == 200 and "Private-test" not in chat.text
+    assert client.patch(path + "/assign", headers=admin,
+                        json={"assigned_officer": DEMO_OFFICER_ID}).status_code == 200
+    update = dict(status="resolved", comment="Private-test comment",
+                  internal_notes="Private-test note", evidence_image_url=_make_png_data_url())
+    assert client.patch(path + "/status", headers=officer, json=update).status_code == 200
+    assert client.post(path + "/reopen", headers=citizen,
+                       json={"reason": "Private-test reason"}).status_code == 200
+    for headers in ({}, another, other):
+        public = client.get(path, headers=headers)
+        assert public.status_code == 200
+        assert "Private-test" not in public.text
+        assert public.json()["citizen_id"] == "redacted"
+        assert public.json()["evidence"] == [] and public.json()["image_url"] is None
+        assert "Private-test" not in client.get(f"{base}/track/{ref}", headers=headers).text
+        assert "Private-test" not in client.get(base, headers=headers).text
+    assert ref not in client.get("/api/v1/analytics/export", headers=other).text
+    assert ref in client.get("/api/v1/analytics/export", headers=officer).text
+    assert client.get(path, headers=officer).json()["internal_notes"] == "Private-test note"
+    owner = client.get(path, headers=citizen).json()
+    assert owner["internal_notes"] is None and owner["evidence"]
+    assert owner["address"] == payload["address"]
+
+
+def test_hazard_floor_and_image_restrictions_at_submission(client):
+    payload = dict(title="Minor garbage beside exposed wiring",
+                   description="Single bag of minor waste", category="garbage_waste_overflow",
+                   latitude=28.6, longitude=77.2, address="QA road", severity="Low", urgency_score=12)
+    headers = _login(client, "citizen@civicai.demo")
+    item = client.post("/api/v1/complaints", headers=headers, json=payload).json()
+    assert item["severity"] == "Critical" and item["urgency_score"] >= 94
+    for url in ["https://example.invalid/external", _make_png_data_url().replace("png", "jpeg")]:
+        assert client.post("/api/v1/complaints", headers=headers,
+                           json=dict(payload, image_url=url)).status_code == 400

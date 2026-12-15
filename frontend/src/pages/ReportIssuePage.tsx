@@ -88,7 +88,6 @@ export function ReportIssuePage() {
   const [category, setCategory] = useState<ComplaintCategory>("pothole_road_damage");
   const [severity, setSeverity] = useState<SeverityLabel>("Medium");
   const [urgencyScore, setUrgencyScore] = useState<number>(50);
-  const [department, setDepartment] = useState("Roads & Highways");
   const [ward, setWard] = useState("Ward 4 - Central");
   const [address, setAddress] = useState("MG Road, Sector 4");
   const [latitude, setLatitude] = useState(28.6139);
@@ -172,7 +171,6 @@ export function ReportIssuePage() {
       setUrgencyScore(result.urgency_score);
       setTitle(result.short_title);
       setDescription(result.detailed_description);
-      setDepartment(result.recommended_department);
 
       setCheckingDuplicates(true);
       const dupRes = await api.checkDuplicates({
@@ -247,7 +245,6 @@ export function ReportIssuePage() {
         category,
         severity,
         urgency_score: urgencyScore,
-        department_name: department,
         ward,
         address: address.trim(),
         latitude,
@@ -429,7 +426,9 @@ export function ReportIssuePage() {
                   <strong>Detected:</strong> {aiResult.detected_issue}
                 </p>
                 <p>
-                  <strong>Department:</strong> {aiResult.recommended_department}
+                  <strong>Department:</strong> {category === aiResult.category
+                    ? aiResult.recommended_department
+                    : "Recalculated from your selected category on submission"}
                 </p>
                 <p>
                   <strong>Suggested Action:</strong> {aiResult.suggested_action}

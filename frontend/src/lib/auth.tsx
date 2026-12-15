@@ -22,11 +22,14 @@ interface AuthContextValue {
 
 const STORAGE_KEY = "civicai_auth_user";
 
-const DEMO_CREDENTIALS: Record<UserRole, { email: string; password: string }> = {
+export const DEMO_MODE = import.meta.env.VITE_DEMO_MODE === "true" ||
+  (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === undefined);
+
+const DEMO_CREDENTIALS: Record<UserRole, { email: string; password: string }> | null = DEMO_MODE ? {
   citizen: { email: "citizen@civicai.demo", password: "CivicAI123!" },
   officer: { email: "officer@civicai.demo", password: "CivicAI123!" },
   admin: { email: "admin@civicai.demo", password: "CivicAI123!" },
-};
+} : null;
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
@@ -94,6 +97,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginAsDemoRole = async (role: UserRole): Promise<AuthUser> => {
+    if (!DEMO_CREDENTIALS) throw new Error("Demo sign-in is disabled.");
     const creds = DEMO_CREDENTIALS[role];
     return login(creds.email, creds.password);
   };

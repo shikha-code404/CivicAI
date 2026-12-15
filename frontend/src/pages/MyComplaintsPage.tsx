@@ -36,6 +36,7 @@ export function MyComplaintsPage() {
     setError(null);
     try {
       const data = await api.listComplaints({
+        mine_only: true,
         status: statusFilter,
         category: categoryFilter,
         search: search.trim() || undefined,

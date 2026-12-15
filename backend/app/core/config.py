@@ -33,7 +33,13 @@ class Settings(BaseSettings):
 
     @property
     def effective_database_url(self) -> str:
+        if self.APP_ENV.strip().lower() == "production":
+            self.validate_production_security()
+            if not self.DATABASE_URL.startswith(("postgresql://", "postgresql+psycopg://", "postgresql+psycopg2://")):
+                raise RuntimeError("Production requires an explicit PostgreSQL DATABASE_URL.")
         if not self.DEMO_MODE and self.DATABASE_URL:
+            if self.DATABASE_URL.startswith("postgresql://"):
+                return self.DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
             return self.DATABASE_URL
         return "sqlite:///./civicai_demo.db"
 
@@ -42,14 +48,16 @@ class Settings(BaseSettings):
         return self.DEMO_MODE or not bool(self.GEMINI_API_KEY.strip())
 
     def validate_production_security(self) -> None:
-        if (
-            self.APP_ENV.lower() == "production"
-            and not self.SUPABASE_JWT_SECRET.strip()
-            and self.APP_JWT_SECRET == "civicai-dev-jwt-secret-change-in-production"
-        ):
-            raise RuntimeError(
-                "Insecure default APP_JWT_SECRET cannot be used when APP_ENV=production."
-            )
+        if self.APP_ENV.strip().lower() != "production":
+            return
+        if self.DEMO_MODE:
+            raise RuntimeError("Disable DEMO_MODE in production.")
+        app_key = self.APP_JWT_SECRET.strip()
+        if len(app_key) < 32 or app_key == Settings.model_fields["APP_JWT_SECRET"].default:
+            raise RuntimeError("Set a unique, strong APP_JWT_SECRET in production.")
+        provider_key = self.SUPABASE_JWT_SECRET.strip()
+        if provider_key and (len(provider_key) < 32 or provider_key == app_key or not self.SUPABASE_URL.strip()):
+            raise RuntimeError("Supabase JWT validation requires its own strong key and SUPABASE_URL.")
 
 
 @lru_cache

@@ -207,7 +207,7 @@ export function LandingPage() {
                 <Card className="p-6 shadow-elevated border-civic-border bg-white space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                      Live AI Triage Preview
+                      Sample AI Triage Preview
                     </span>
                     <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-civic-green">
                       94% Confidence

@@ -98,3 +98,29 @@ def test_production_jwt_secret_guard():
         APP_JWT_SECRET="custom-strong-secret-value-at-least-32-chars",
     )
     prod_good.validate_production_security()
+
+
+def test_production_cannot_use_demo_or_implicit_sqlite():
+    import secrets
+
+    strong_key = secrets.token_urlsafe(48)
+    base = dict(APP_ENV="production", DEMO_MODE=False, DATABASE_URL="",
+                SUPABASE_JWT_SECRET="", APP_JWT_SECRET=strong_key)
+    for override in [
+        {"DEMO_MODE": True}, {}, {"DATABASE_URL": "sqlite:///test.db"},
+        {"SUPABASE_JWT_SECRET": strong_key, "APP_JWT_SECRET": Settings.model_fields["APP_JWT_SECRET"].default,
+         "DATABASE_URL": "postgresql://db.invalid/app", "SUPABASE_URL": "https://test.invalid"},
+    ]:
+        with pytest.raises(RuntimeError):
+            _ = Settings(_env_file=None, **(base | override)).effective_database_url
+
+
+def test_auth_errors_do_not_leak_input_or_fall_back_to_guest(client):
+    import secrets
+
+    short = secrets.token_hex(2)
+    result = client.post("/api/v1/auth/login", json={"email": "user@example.invalid", "password": short})
+    assert result.status_code == 422
+    assert all("input" not in issue for issue in result.json()["detail"])
+    response = client.get("/api/v1/complaints", headers={"Authorization": "Bearer invalid"})
+    assert response.status_code == 401

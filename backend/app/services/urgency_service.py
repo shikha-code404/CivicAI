@@ -101,7 +101,7 @@ def apply_urgency_rules(
         applied_rules.append("RULE_SMALL_POTHOLE_MEDIUM (baseline: Medium, 52-65)")
 
     # Rule 6: Minor garbage issue -> Low or Medium (capped at Medium <= 48 if explicitly minor)
-    if category == "garbage_waste_overflow" and any(
+    if not applied_rules and final_rank < SEVERITY_RANK["Critical"] and category == "garbage_waste_overflow" and any(
         kw in text for kw in ["minor garbage", "small litter", "single bag", "minor waste"]
     ):
         if final_rank > SEVERITY_RANK["Medium"]:

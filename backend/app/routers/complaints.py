@@ -1,8 +1,8 @@
-import base64
 from datetime import datetime, timedelta, timezone
 import random
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import false, true
 from sqlalchemy.orm import Session, joinedload
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -30,13 +30,17 @@ from app.schemas.complaint import (
     ResolutionEvidenceOut,
     ResolutionVerifyRequest,
 )
-from app.services.ai_service import DEPARTMENT_MAP, validate_image_bytes
+from app.services.ai_service import DEPARTMENT_MAP
+from app.services.upload_service import validate_image_url
 from app.services.duplicate_service import (
     haversine_meters,
     obfuscate_coordinates,
+    public_issue_title,
+    public_ward,
     record_duplicate_links,
 )
 from app.services.seed_service import DEMO_ADMIN_ID, DEMO_CITIZEN_ID
+from app.services.urgency_service import apply_urgency_rules
 
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
@@ -56,13 +60,21 @@ VALID_TRANSITIONS = {
 def _should_mask_private(complaint: Complaint, viewer: Optional[Profile]) -> bool:
     if viewer is None:
         return True
-    if viewer.role in {"admin", "officer"}:
+    if viewer.role == "admin" or (viewer.role == "officer" and complaint.assigned_officer == viewer.id):
         return False
     return complaint.citizen_id != viewer.id
 
 
-def _is_staff(viewer: Optional[Profile]) -> bool:
-    return bool(viewer and viewer.role in {"officer", "admin"})
+def _private_rows(viewer: Optional[Profile]):
+    """Search private text only on rows the caller can read in full."""
+    if viewer is None:
+        return false()
+    if viewer.role == "admin":
+        return true()
+    own = Complaint.citizen_id == viewer.id
+    if viewer.role == "officer":
+        return own | (Complaint.assigned_officer == viewer.id)
+    return own
 
 
 def _compute_is_overdue(complaint: Complaint) -> bool:
@@ -84,32 +96,14 @@ def _compute_is_overdue(complaint: Complaint) -> bool:
     return (now - created).total_seconds() / 3600.0 > 48.0
 
 
-def _validate_evidence_image_url(image_url: str) -> str:
-    val = image_url.strip()
-    if val.startswith("data:image/"):
-        try:
-            _, b64 = val.split(",", 1)
-            raw = base64.b64decode(b64)
-            if len(raw) > 8 * 1024 * 1024:
-                raise HTTPException(status_code=400, detail="Evidence image exceeds 8MB limit.")
-            validate_image_bytes(raw)
-        except HTTPException:
-            raise
-        except Exception as exc:
-            raise HTTPException(status_code=400, detail=f"Invalid evidence image: {exc}") from exc
-        return val
-    if val.startswith(("https://", "http://")):
-        return val
-    raise HTTPException(status_code=400, detail="Evidence image must be a valid image data URL or HTTP(S) URL.")
-
-
 def serialize_complaint(
     complaint: Complaint,
     viewer: Optional[Profile] = None,
-    mask_private: Optional[bool] = None,
 ) -> ComplaintOut:
-    mask = _should_mask_private(complaint, viewer) if mask_private is None else mask_private
-    staff = _is_staff(viewer) or (mask_private is False and viewer is not None and viewer.role in {"officer", "admin"})
+    mask = _should_mask_private(complaint, viewer)
+    staff = bool(viewer and (viewer.role == "admin" or (
+        viewer.role == "officer" and complaint.assigned_officer == viewer.id
+    )))
 
     lat, lng = complaint.latitude, complaint.longitude
     if mask:
@@ -120,22 +114,20 @@ def serialize_complaint(
             id=u.id,
             complaint_id=u.complaint_id,
             updated_by=None if mask else u.updated_by,
-            actor_name="Citizen"
-            if (mask and u.actor and u.actor.role == "citizen")
-            else (u.actor.full_name if u.actor else None),
+            actor_name=("Private" if mask else u.actor.full_name) if u.actor else None,
             previous_status=u.previous_status,
             new_status=u.new_status,
-            comment=u.comment,
+            comment="Status recorded." if mask else u.comment,
             created_at=u.created_at,
         )
         for u in (complaint.updates or [])
     ]
 
-    evidence = [
+    evidence = [] if mask else [
         ResolutionEvidenceOut.model_validate(ev) for ev in (complaint.evidence or [])
     ]
 
-    possible_duplicates = [
+    possible_duplicates = [] if mask else [
         DuplicatePairOut(
             id=d.id,
             complaint_id=d.complaint_id,
@@ -144,7 +136,7 @@ def serialize_complaint(
                 d.possible_duplicate.complaint_number if d.possible_duplicate else None
             ),
             possible_duplicate_title=(
-                d.possible_duplicate.title if d.possible_duplicate else None
+                public_issue_title(d.possible_duplicate.category) if d.possible_duplicate else None
             ),
             similarity_score=d.similarity_score,
         )
@@ -156,25 +148,25 @@ def serialize_complaint(
         complaint_number=complaint.complaint_number,
         citizen_id="redacted" if mask else complaint.citizen_id,
         citizen_name=None if mask else (complaint.citizen.full_name if complaint.citizen else None),
-        title=complaint.title,
-        description=complaint.description,
+        title=public_issue_title(complaint.category) if mask else complaint.title,
+        description="Details restricted to the reporter and authorized staff." if mask else complaint.description,
         category=complaint.category,
         severity=complaint.severity,  # type: ignore[arg-type]
         urgency_score=complaint.urgency_score,
         latitude=lat,
         longitude=lng,
-        address=complaint.address,
-        ward=complaint.ward,
-        image_url=complaint.image_url,
+        address="Approximate area" if mask else complaint.address,
+        ward=public_ward(complaint.ward) if mask else complaint.ward,
+        image_url=None if mask else complaint.image_url,
         status=complaint.status,
         assigned_department=complaint.assigned_department,
         department_name=complaint.department_rel.name if complaint.department_rel else None,
-        assigned_officer=complaint.assigned_officer,
-        officer_name=complaint.officer.full_name if complaint.officer else None,
-        ai_analysis=complaint.ai_analysis,
+        assigned_officer=None if mask else complaint.assigned_officer,
+        officer_name=("Assigned (name private)" if mask else complaint.officer.full_name) if complaint.officer else None,
+        ai_analysis=None if mask else complaint.ai_analysis,
         internal_notes=complaint.internal_notes if staff else None,
-        rejection_reason=complaint.rejection_reason,
-        reopen_reason=complaint.reopen_reason,
+        rejection_reason=None if mask else complaint.rejection_reason,
+        reopen_reason=None if mask else complaint.reopen_reason,
         resolution_verification_status=complaint.resolution_verification_status or "unverified",
         sla_due_at=complaint.sla_due_at,
         resolved_at=complaint.resolved_at,
@@ -247,8 +239,10 @@ def list_complaints(
         query = query.filter(Complaint.category == category)
     if severity and severity != "all":
         query = query.filter(Complaint.severity == severity)
+    if (mine_only or assigned_to_me) and not viewer:
+        raise HTTPException(status_code=401, detail="Sign in to view your complaints.")
     if ward and ward != "all":
-        query = query.filter(Complaint.ward.ilike(f"%{ward.strip()}%"))
+        query = query.filter(_private_rows(viewer), Complaint.ward.ilike(f"%{ward.strip()}%"))
     if department_id and department_id != "all":
         query = query.filter(Complaint.assigned_department == department_id)
 
@@ -266,12 +260,8 @@ def list_complaints(
 
     if search and search.strip():
         term = f"%{search.strip()}%"
-        query = query.filter(
-            (Complaint.title.ilike(term))
-            | (Complaint.complaint_number.ilike(term))
-            | (Complaint.address.ilike(term))
-            | (Complaint.ward.ilike(term))
-        )
+        private_match = Complaint.title.ilike(term) | Complaint.address.ilike(term) | Complaint.ward.ilike(term)
+        query = query.filter(Complaint.complaint_number.ilike(term) | (_private_rows(viewer) & private_match))
 
     rows = query.order_by(Complaint.created_at.desc()).all()
     return [serialize_complaint(c, viewer=viewer) for c in rows]
@@ -307,13 +297,12 @@ def get_nearby_complaints(
     for c in query.all():
         if reference_complaint_id and c.id == reference_complaint_id:
             continue
-        dist = haversine_meters(latitude, longitude, c.latitude, c.longitude)
-        if dist > radius_meters:
-            continue
-
         mask = _should_mask_private(c, viewer)
         lat, lng = obfuscate_coordinates(c.latitude, c.longitude, c.id) if mask else (c.latitude, c.longitude)
-        sim_score = dup_scores.get(c.id)
+        dist = haversine_meters(latitude, longitude, lat, lng)
+        if dist > radius_meters:
+            continue
+        sim_score = None if mask else dup_scores.get(c.id)
         is_dup = sim_score is not None or (
             dist <= 400.0 and (not category or c.category == category) and c.status in OPEN_STATUSES
         )
@@ -322,13 +311,13 @@ def get_nearby_complaints(
             NearbyComplaintOut(
                 id=c.id,
                 complaint_number=c.complaint_number,
-                title=c.title,
+                title=public_issue_title(c.category) if mask else c.title,
                 category=c.category,
                 severity=c.severity,  # type: ignore[arg-type]
                 urgency_score=c.urgency_score,
                 status=c.status,
-                ward=c.ward,
-                address=c.address,
+                ward=public_ward(c.ward) if mask else c.ward,
+                address="Approximate area" if mask else c.address,
                 latitude=lat,
                 longitude=lng,
                 distance_meters=round(dist, 1),
@@ -372,7 +361,8 @@ def create_complaint(
     else:
         citizen_id = current_user.id
 
-    dept_name = payload.department_name or DEPARTMENT_MAP.get(payload.category, "General Municipal Services")
+    # A draft can change category after analysis. Only use the server routing table.
+    dept_name = DEPARTMENT_MAP[payload.category]
     dept = db.query(Department).filter(Department.name == dept_name).first()
     if not dept:
         dept = Department(name=dept_name, description=f"Municipal handling for {dept_name}")
@@ -380,13 +370,16 @@ def create_complaint(
         db.flush()
 
     image_url = (
-        _validate_evidence_image_url(payload.image_url)
+        validate_image_url(payload.image_url)
         if payload.image_url and payload.image_url.strip()
         else None
     )
 
     now = datetime.now(timezone.utc)
-    sla_hours = 12 if payload.severity == "Critical" else 24 if payload.severity == "High" else 48
+    priority = apply_urgency_rules(
+        payload.category, payload.severity, payload.urgency_score, payload.title, payload.description, []
+    )
+    sla_hours = 12 if priority.severity == "Critical" else 24 if priority.severity == "High" else 48
     complaint_number = _generate_complaint_number(db)
     complaint = Complaint(
         complaint_number=complaint_number,
@@ -394,8 +387,8 @@ def create_complaint(
         title=payload.title.strip(),
         description=payload.description.strip(),
         category=payload.category,
-        severity=payload.severity,
-        urgency_score=payload.urgency_score,
+        severity=priority.severity,
+        urgency_score=priority.urgency_score,
         latitude=payload.latitude,
         longitude=payload.longitude,
         address=payload.address.strip(),
@@ -433,7 +426,7 @@ def create_complaint(
 
     db.commit()
     created = _base_complaint_query(db).filter(Complaint.id == complaint.id).first()
-    return serialize_complaint(created, viewer=current_user, mask_private=False)
+    return serialize_complaint(created, viewer=current_user)
 
 
 @router.get("/track/{reference_id}", response_model=ComplaintOut)
@@ -578,7 +571,7 @@ def update_complaint_status(
                 detail="Resolution requires supporting evidence photo or an explicit justification.",
             )
         if has_new_evidence and payload.evidence_image_url:
-            validated_url = _validate_evidence_image_url(payload.evidence_image_url)
+            validated_url = validate_image_url(payload.evidence_image_url)
             db.add(
                 ResolutionEvidence(
                     complaint_id=complaint.id,
@@ -639,7 +632,7 @@ def upload_resolution_evidence(
             detail="Officers can only upload evidence for assigned complaints.",
         )
 
-    validated_url = _validate_evidence_image_url(payload.image_url)
+    validated_url = validate_image_url(payload.image_url)
     db.add(
         ResolutionEvidence(
             complaint_id=complaint.id,
@@ -739,6 +732,9 @@ def verify_resolution(
         raise HTTPException(status_code=403, detail="You can only verify your own complaint.")
     if current_user.role == "officer":
         raise HTTPException(status_code=403, detail="Officers cannot self-verify their own resolution.")
+
+    if complaint.status != "resolved":
+        raise HTTPException(status_code=400, detail="Only resolved complaints can be verified.")
 
     complaint.resolution_verification_status = payload.verification_state
     for ev in complaint.evidence:

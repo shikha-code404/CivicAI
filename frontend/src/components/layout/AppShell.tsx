@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import { DEMO_MODE, useAuth } from "@/lib/auth";
 import { Locale, useI18n } from "@/lib/i18n";
 import { cn, formatDateTime } from "@/lib/utils";
 import { CivicAIChatWidget } from "@/components/chat/CivicAIChatWidget";
@@ -154,9 +154,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <ShieldCheck className="h-5 w-5 text-civic-navy" />
               <span className="font-semibold text-civic-navy">{t("appName")}</span>
             </Link>
-            <span className="hidden sm:inline-flex items-center rounded-full bg-civic-green-soft px-2.5 py-0.5 text-xs font-medium text-civic-green border border-emerald-200">
+            {DEMO_MODE && <span className="hidden sm:inline-flex items-center rounded-full bg-civic-green-soft px-2.5 py-0.5 text-xs font-medium text-civic-green border border-emerald-200">
               {t("demoBadge")}
-            </span>
+            </span>}
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3">
@@ -193,7 +193,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-civic-border bg-white shadow-elevated z-50 overflow-hidden">
+                <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] sm:w-96 rounded-xl border border-civic-border bg-white shadow-elevated z-50 overflow-hidden">
                   <div className="flex items-center justify-between border-b border-civic-border px-4 py-3">
                     <span className="text-xs font-semibold text-civic-navy">
                       {t("notifications")}
@@ -271,6 +271,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </NavLink>
               );
             })}
+            {user && (
+              <button type="button" className="flex items-center gap-3 px-3 py-2 text-sm"
+                onClick={() => { logout(); navigate("/login"); }}>
+                <LogOut className="h-4 w-4" /> Sign Out
+              </button>
+            )}
           </div>
         )}
 

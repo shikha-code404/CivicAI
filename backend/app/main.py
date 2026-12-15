@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine, ensure_sqlite_schema
@@ -37,6 +39,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(_: Request, exc: RequestValidationError):
+    # Never reflect request bodies, credentials or file bytes in validation responses.
+    details = [{key: issue[key] for key in ("loc", "msg", "type")} for issue in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": details})
 
 
 @app.middleware("http")

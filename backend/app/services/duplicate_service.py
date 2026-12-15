@@ -2,12 +2,23 @@ import base64
 import hashlib
 import io
 import math
+import re
 from datetime import datetime, timezone
 from typing import List, Optional, Tuple
 from PIL import Image
 from sqlalchemy.orm import Session
 from app.models.complaint import Complaint, ComplaintDuplicate
 from app.schemas.complaint import DuplicateCandidate, DuplicateCheckResponse
+
+
+def public_issue_title(category: str) -> str:
+    return category.replace("_", " ").title()
+
+
+def public_ward(ward: str) -> str:
+    # The submitted ward is free text and may include a street address.
+    match = re.match(r"ward\s+(\d{1,4})\b", ward.strip(), re.IGNORECASE)
+    return f"Ward {match[1]}" if match else "Area withheld"
 
 
 def haversine_meters(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
@@ -73,6 +84,8 @@ def find_duplicate_candidates(
     description: Optional[str] = None,
     image_data_url: Optional[str] = None,
     radius_meters: float = 400.0,
+    *,
+    public: bool = False,
 ) -> DuplicateCheckResponse:
     active_complaints = (
         db.query(Complaint)
@@ -89,7 +102,10 @@ def find_duplicate_candidates(
     candidates: List[DuplicateCandidate] = []
 
     for item in active_complaints:
-        dist = haversine_meters(latitude, longitude, item.latitude, item.longitude)
+        lat, lng = item.latitude, item.longitude
+        if public:
+            lat, lng = obfuscate_coordinates(lat, lng, item.id)
+        dist = haversine_meters(latitude, longitude, lat, lng)
         if dist > radius_meters:
             continue
 
@@ -117,10 +133,10 @@ def find_duplicate_candidates(
                 DuplicateCandidate(
                     id=item.id,
                     complaint_number=item.complaint_number,
-                    title=item.title,
+                    title=public_issue_title(item.category) if public else item.title,
                     category=item.category,
                     status=item.status,
-                    address=item.address,
+                    address="Approximate area" if public else item.address,
                     distance_meters=round(dist, 1),
                     similarity_score=similarity,
                     text_similarity=round(text_sim, 2),

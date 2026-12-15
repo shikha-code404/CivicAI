@@ -36,11 +36,10 @@ def _demo_chat_reply(req: AIChatRequest, db: Session) -> AIChatResponse:
         ref_id = ref_match.group(0).upper()
         comp = db.query(Complaint).filter(Complaint.complaint_number == ref_id).first()
         if comp:
-            officer_name = comp.officer.full_name if comp.officer else "Pending assignment"
             dept_name = comp.department_rel.name if comp.department_rel else "Municipal Services"
             reply = (
-                f"Complaint {comp.complaint_number} ('{comp.title}') is currently '{comp.status.replace('_', ' ').title()}' "
-                f"with {dept_name} ({comp.ward}). Assigned officer: {officer_name}."
+                f"Complaint {comp.complaint_number} is currently '{comp.status.replace('_', ' ').title()}' "
+                f"with {dept_name}."
             )
             return AIChatResponse(
                 reply=reply,
@@ -146,16 +145,18 @@ async def run_ai_chat(req: AIChatRequest, db: Session) -> AIChatResponse:
         comp = db.query(Complaint).filter(Complaint.complaint_number == detected_ref).first()
         if comp:
             dept_name = comp.department_rel.name if comp.department_rel else "Municipal Services"
-            officer_name = comp.officer.full_name if comp.officer else "Unassigned"
             ref_context = (
                 f"\nDatabase record for {comp.complaint_number}: status={comp.status}, "
-                f"department={dept_name}, ward={comp.ward}, officer={officer_name}."
+                f"department={dept_name}."
             )
 
     from google import genai
     from google.genai import types
 
-    client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    try:
+        client = genai.Client(api_key=settings.GEMINI_API_KEY)
+    except Exception:
+        return _demo_chat_reply(req, db)
     lang_label = LANGUAGE_NAMES[req.language]
 
     prompt = (

@@ -68,7 +68,11 @@ export default function App() {
             <Route path="/dashboard" element={<WithShell><CitizenDashboard /></WithShell>} />
             <Route path="/report" element={<WithShell><ReportIssuePage /></WithShell>} />
             <Route path="/track" element={<WithShell><TrackComplaintPage /></WithShell>} />
-            <Route path="/my-complaints" element={<WithShell><MyComplaintsPage /></WithShell>} />
+            <Route path="/my-complaints" element={
+              <RequireRole allowed={["citizen", "officer", "admin"]}>
+                <WithShell><MyComplaintsPage /></WithShell>
+              </RequireRole>
+            } />
             <Route path="/history" element={<Navigate to="/my-complaints" replace />} />
             <Route path="/map" element={<WithShell><MapViewPage /></WithShell>} />
             <Route
